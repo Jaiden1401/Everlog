@@ -1,4 +1,3 @@
-config/database.php
 logs/
 *.log
 .DS_Store

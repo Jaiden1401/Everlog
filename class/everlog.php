@@ -41,6 +41,44 @@
     class Everlog {
         private $conn;
 
+        public static function connect(&$error = null) {
+            $error = null;
+            $configFile = dirname(__DIR__) . '/config/database.php';
+            $config = null;
+
+            if (!class_exists('Database', false) && file_exists($configFile)) {
+                $config = include_once $configFile;
+            }
+
+            if (class_exists('Database', false)) {
+                $database = new Database();
+                $conn = $database->getConnection();
+                $error = $database->error ?? null;
+                return $conn;
+            }
+
+            if (is_array($config)) {
+                $host = $config['host'] ?? 'localhost';
+                $dbname = $config['database'] ?? 'everlog';
+                $user = $config['username'] ?? 'everlog';
+                $pass = $config['password'] ?? '';
+                $charset = $config['charset'] ?? 'utf8mb4';
+                try {
+                    $conn = new \PDO("mysql:host=" . $host . ";dbname=" . $dbname, $user, $pass);
+                    $conn->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+                    $conn->setAttribute(\PDO::ATTR_DEFAULT_FETCH_MODE, \PDO::FETCH_ASSOC);
+                    $conn->exec("set names " . $charset);
+                    return $conn;
+                } catch (\PDOException $e) {
+                    $error = "Database could not be connected: " . $e->getMessage();
+                    return null;
+                }
+            }
+
+            $error = "Database configuration is invalid or missing in config/database.php.";
+            return null;
+        }
+
         public function __construct($db) {
             $this->conn = $db;
             if ($this->conn instanceof \PDO) {

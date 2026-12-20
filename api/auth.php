@@ -11,16 +11,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit();
 }
 
-include_once '../config/database.php';
-include_once '../class/everlog.php';
+include_once __DIR__ . '/../class/everlog.php';
 
 try {
-    $database = new Database();
-    $db = $database->getConnection();
+    $dbError = null;
+    $db = Everlog::connect($dbError);
 
     if (!$db) {
         http_response_code(500);
-        echo json_encode(["success" => false, "message" => $database->error ?: "Database could not be connected."]);
+        echo json_encode(["success" => false, "message" => $dbError ?: "Database could not be connected."]);
         exit();
     }
 
