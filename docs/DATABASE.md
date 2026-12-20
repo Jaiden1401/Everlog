@@ -1,0 +1,28 @@
+# Everlog Database & Authentication Documentation
+
+## Database Schema (`everlog`)
+
+| Table | Purpose |
+| :--- | :--- |
+| `users` | Authenticated user accounts (`email`, `password_hash`, `display_name`, `timezone`). |
+| `user_settings` | Per-user preferences (`accent_color`, `week_start_day`, `default_view`). |
+| `recurrence_rules` | Schedules (`daily`, `weekly`, `monthly`, `yearly`, `custom`) with `active`/`paused`/`stopped` status. |
+| `tasks` | Master task identity (`title`, `notes`, `priority`, `origin_type`, `origin_date`, `origin_month`, `due_date`, `status`, `completed_at`). |
+| `task_occurrences` | Links a task to a `daily` date or `monthly` list (`open`, `completed`, `migrated`, `migrated_to_occurrence_id`). Prevents duplication between monthly and daily pages. |
+| `task_history` | Append-only audit log (`created`, `assigned`, `scheduled`, `migrated`, `completed`, `reopened`, `edited`). |
+| `journal_entries` | Events (`○`) and Notes (`–`) for `daily`, `monthly`, and `future_log` scopes. Future log events surface automatically in their target month. |
+| `monthly_reflections` | Saved 5-question monthly review per `YYYY-MM`. |
+| `goals` | `long_term`, `annual`, and `monthly` goals with status and progress percentage. |
+| `goal_milestones` | Checklist milestones attached to a goal. |
+| `goal_updates` | Append-only history of goal progress, status changes, notes, and milestone completions. |
+| `habits` | Habit definitions (`binary`, `frequency`, `quantity`, `reduce`), `permanent` vs `month_specific` scope, and `active`/`paused`/`archived` status. |
+| `habit_logs` | Daily habit records (`completed`, `missed`, `relapse`, `partial`, `measured_value`, `note`), preserved across habit edits/archival. |
+| `thoughts` | Quick thoughts with optional title, category, pinning, and `captured_at`. |
+| `tags` / `thought_tags` | User-scoped tags for filtering quick thoughts. |
+
+## Authentication & Security
+- **Password Hashing**: `password_hash($password, PASSWORD_DEFAULT)` and `password_verify()`.
+- **Sessions**: Server-side PHP sessions (`EVERLOG_SESSID`) with `HttpOnly`, `SameSite=Lax`, `use_strict_mode=1`, `Secure` on HTTPS, and `session_regenerate_id(true)` on login.
+- **CSRF Protection**: `X-CSRF-Token` header verified via `hash_equals()` on all `POST`/`PUT`/`DELETE` requests.
+- **Ownership**: Every endpoint calls `Auth::requireUserId()` from `$_SESSION['user_id']` and scopes all SQL queries with `user_id = :uid`.
+- **SQL Injection & XSS**: Prepared PDO statements with emulated prepares disabled (`ATTR_EMULATE_PREPARES => false`), and HTML escaping (`escapeHtml()`) on frontend rendering.

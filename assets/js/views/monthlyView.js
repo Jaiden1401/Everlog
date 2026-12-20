@@ -1,0 +1,293 @@
+import { apiRequest } from '../api.js';
+import { appState } from '../state.js';
+import { renderTaskRow } from '../components/taskItem.js';
+import { addMonths, currentMonthStr, escapeHtml, formatMonthTitle, loadingHtml, emptyHtml, showToast, todayStr } from '../utils.js';
+
+export async function renderMonthlyView(container, navigate) {
+    const month = appState.currentMonth || currentMonthStr();
+    container.innerHTML = loadingHtml('Loading monthly journal...');
+
+    try {
+        const [data, habitsData] = await Promise.all([
+            apiRequest('monthly.php', { params: { month } }),
+            apiRequest('habits.php', { params: { month } }),
+        ]);
+
+        const reload = () => renderMonthlyView(container, navigate);
+        const [year, mon] = month.split('-').map(Number);
+        const daysInMonth = new Date(year, mon, 0).getDate();
+        const today = todayStr();
+
+        // Map events by date
+        const eventsByDate = {};
+        (data.events || []).forEach(ev => {
+            if (ev.entry_date) {
+                eventsByDate[ev.entry_date] = eventsByDate[ev.entry_date] || [];
+                eventsByDate[ev.entry_date].push(ev);
+            }
+        });
+        const activeSet = new Set(data.active_dates || []);
+        const habits = habitsData.habits || [];
+
+        let calendarRowsHtml = '';
+        for (let day = 1; day <= daysInMonth; day++) {
+            const dStr = `${month}-${String(day).padStart(2, '0')}`;
+            const dt = new Date(dStr + 'T12:00:00');
+            const wd = dt.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 2);
+            const dayEvents = eventsByDate[dStr] || [];
+            const hasEntries = activeSet.has(dStr);
+            const isToday = dStr === today;
+
+            const habitDots = habits.slice(0, 6).map(h => {
+                const l = h.logs ? h.logs[dStr] : null;
+                const st = l ? l.status : '';
+                return `<span class="habit-dot ${st}" title="${escapeHtml(h.name)}: ${st || 'unlogged'}"></span>`;
+            }).join('');
+
+            calendarRowsHtml += `
+                <div class="month-day-row ${isToday ? 'is-today' : ''}" data-open-date="${dStr}">
+                    <div class="month-day-num">${String(day).padStart(2, '0')} <span class="text-muted-journal" style="font-size:0.72rem;">${wd}</span></div>
+                    <div class="small text-truncate">
+                        ${dayEvents.map(ev => `<span class="me-2">○ ${escapeHtml(ev.title)}</span>`).join('')}
+                        ${dayEvents.length === 0 && hasEntries ? `<span class="text-muted-journal">• Entries recorded</span>` : ''}
+                    </div>
+                    <div class="d-flex align-items-center gap-1">${habitDots}</div>
+                </div>
+            `;
+        }
+
+        const refl = data.reflection || {};
+
+        container.innerHTML = `
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <div>
+                    <h2 class="h5 fw-semibold mb-0">${escapeHtml(formatMonthTitle(month))}</h2>
+                    <div class="small text-muted-journal">Monthly Calendar, Tasks &amp; Reflection</div>
+                </div>
+                <div class="d-flex align-items-center gap-1">
+                    <button type="button" class="btn btn-sm btn-ghost-journal" id="prevMonthBtn"><i class="bi bi-chevron-left"></i></button>
+                    <input type="month" id="monthPicker" class="form-control form-control-sm journal-input" value="${month}" style="width:auto;">
+                    <button type="button" class="btn btn-sm btn-ghost-journal" id="nextMonthBtn"><i class="bi bi-chevron-right"></i></button>
+                </div>
+            </div>
+
+            <div class="row g-3">
+                <!-- A. Monthly Calendar -->
+                <div class="col-12 col-lg-6">
+                    <div class="journal-card">
+                        <div class="journal-card-header">
+                            <h3 class="journal-card-title">Monthly Calendar</h3>
+                            <span class="small text-muted-journal">Tap a day to open</span>
+                        </div>
+                        <div>${calendarRowsHtml}</div>
+                    </div>
+                </div>
+
+                <!-- B & C. Monthly Goals & Monthly Task List -->
+                <div class="col-12 col-lg-6">
+                    <div class="journal-card">
+                        <div class="journal-card-header">
+                            <h3 class="journal-card-title">Monthly Goals</h3>
+                            <button type="button" class="btn btn-sm btn-ghost-journal" id="addMonthlyGoalBtn">+ Goal</button>
+                        </div>
+                        ${data.goals.length > 0 ? data.goals.map(g => `
+                            <div class="mb-2">
+                                <div class="d-flex justify-content-between small mb-1">
+                                    <span>${escapeHtml(g.title)}</span>
+                                    <span class="text-muted-journal">${g.progress_pct}%</span>
+                                </div>
+                                <div class="progress-journal"><div class="progress-journal-bar" style="width:${g.progress_pct}%"></div></div>
+                            </div>
+                        `).join('') : emptyHtml('No monthly goals yet.')}
+                    </div>
+
+                    <div class="journal-card">
+                        <div class="journal-card-header">
+                            <h3 class="journal-card-title">Monthly Task List</h3>
+                        </div>
+                        <form id="monthlyTaskForm" class="row g-2 mb-3">
+                            <div class="col">
+                                <input type="text" id="monthlyTaskTitle" class="form-control form-control-sm journal-input" placeholder="Add a monthly task..." required>
+                            </div>
+                            <div class="col-auto">
+                                <select id="monthlyTaskPrio" class="form-select form-select-sm journal-input">
+                                    <option value="high">High</option>
+                                    <option value="medium" selected>Med</option>
+                                    <option value="low">Low</option>
+                                </select>
+                            </div>
+                            <div class="col-auto">
+                                <input type="date" id="monthlyTaskDue" class="form-control form-control-sm journal-input" title="Optional due date">
+                            </div>
+                            <div class="col-auto">
+                                <button type="submit" class="btn btn-sm btn-accent">Add</button>
+                            </div>
+                        </form>
+                        <div id="monthlyTasksList"></div>
+                    </div>
+
+                    <!-- E. Monthly Reflection -->
+                    <div class="journal-card">
+                        <div class="journal-card-header">
+                            <h3 class="journal-card-title">Monthly Reflection</h3>
+                        </div>
+                        <form id="monthlyReflectionForm">
+                            <div class="mb-2">
+                                <label class="form-label small text-muted-journal">What went well?</label>
+                                <textarea id="reflWell" class="form-control form-control-sm journal-input" rows="2">${escapeHtml(refl.went_well || '')}</textarea>
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small text-muted-journal">What didn't go well?</label>
+                                <textarea id="reflNotWell" class="form-control form-control-sm journal-input" rows="2">${escapeHtml(refl.didnt_go_well || '')}</textarea>
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small text-muted-journal">What did I accomplish?</label>
+                                <textarea id="reflAccomp" class="form-control form-control-sm journal-input" rows="2">${escapeHtml(refl.accomplished || '')}</textarea>
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small text-muted-journal">What did I learn?</label>
+                                <textarea id="reflLearned" class="form-control form-control-sm journal-input" rows="2">${escapeHtml(refl.learned || '')}</textarea>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label small text-muted-journal">What should I focus on next month?</label>
+                                <textarea id="reflNext" class="form-control form-control-sm journal-input" rows="2">${escapeHtml(refl.next_focus || '')}</textarea>
+                            </div>
+                            <button type="submit" class="btn btn-sm btn-accent">Save Reflection</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        // Navigation
+        document.getElementById('prevMonthBtn').addEventListener('click', () => {
+            appState.currentMonth = addMonths(month, -1);
+            reload();
+        });
+        document.getElementById('nextMonthBtn').addEventListener('click', () => {
+            appState.currentMonth = addMonths(month, 1);
+            reload();
+        });
+        document.getElementById('monthPicker').addEventListener('change', (e) => {
+            if (e.target.value) {
+                appState.currentMonth = e.target.value;
+                reload();
+            }
+        });
+
+        // Open Daily Journal on calendar day click
+        container.querySelectorAll('.month-day-row[data-open-date]').forEach(row => {
+            row.addEventListener('click', () => {
+                appState.currentDate = row.dataset.openDate;
+                navigate('daily');
+            });
+        });
+
+        // Add Monthly Goal shortcut
+        document.getElementById('addMonthlyGoalBtn').addEventListener('click', () => navigate('goals'));
+
+        // Add Monthly Task
+        document.getElementById('monthlyTaskForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            try {
+                await apiRequest('tasks.php', {
+                    method: 'POST',
+                    body: {
+                        action: 'create',
+                        title: document.getElementById('monthlyTaskTitle').value.trim(),
+                        priority: document.getElementById('monthlyTaskPrio').value,
+                        origin_type: 'monthly',
+                        origin_month: month,
+                        due_date: document.getElementById('monthlyTaskDue').value || null,
+                    },
+                });
+                reload();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+
+        // Render Monthly Tasks with schedule indicator & button
+        const mTasksEl = document.getElementById('monthlyTasksList');
+        if (data.tasks.length === 0) {
+            mTasksEl.innerHTML = emptyHtml('No tasks in this month yet.');
+        } else {
+            data.tasks.forEach(t => {
+                const wrap = document.createElement('div');
+                const row = renderTaskRow(t, { onRefresh: reload, showOrigin: false });
+                if (t.occurrence_status === 'open') {
+                    const schedBtn = document.createElement('button');
+                    schedBtn.type = 'button';
+                    schedBtn.className = 'btn btn-sm btn-ghost-journal ms-1';
+                    schedBtn.style.fontSize = '0.72rem';
+                    schedBtn.textContent = t.scheduled_date ? `On ${t.scheduled_date.slice(5)}` : 'Schedule';
+                    schedBtn.addEventListener('click', () => openScheduleModal(t.task_id, month, reload));
+                    row.querySelector('.d-flex').prepend(schedBtn);
+                }
+                wrap.appendChild(row);
+                mTasksEl.appendChild(wrap);
+            });
+        }
+
+        // Save Reflection
+        document.getElementById('monthlyReflectionForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            try {
+                await apiRequest('monthly.php', {
+                    method: 'POST',
+                    body: {
+                        action: 'save_reflection',
+                        month,
+                        went_well: document.getElementById('reflWell').value.trim(),
+                        didnt_go_well: document.getElementById('reflNotWell').value.trim(),
+                        accomplished: document.getElementById('reflAccomp').value.trim(),
+                        learned: document.getElementById('reflLearned').value.trim(),
+                        next_focus: document.getElementById('reflNext').value.trim(),
+                    },
+                });
+                showToast('Monthly reflection saved');
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    } catch (err) {
+        container.innerHTML = `<div class="alert-journal">${escapeHtml(err.message)}</div>`;
+    }
+}
+
+function openScheduleModal(taskId, month, onDone) {
+    const modalEl = document.getElementById('appModal');
+    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+    document.getElementById('appModalTitle').textContent = 'Schedule Monthly Task to Day';
+    const defaultDate = month === currentMonthStr() ? todayStr() : `${month}-01`;
+
+    document.getElementById('appModalBody').innerHTML = `
+        <form id="scheduleMonthlyForm">
+            <div class="mb-3">
+                <label class="form-label small text-muted-journal">Assign to Date</label>
+                <input type="date" id="schedDateInput" class="form-control journal-input" value="${defaultDate}" required>
+            </div>
+            <div class="d-flex justify-content-end gap-2">
+                <button type="button" class="btn btn-ghost-journal" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-accent">Assign</button>
+            </div>
+        </form>
+    `;
+
+    document.getElementById('scheduleMonthlyForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+            const toDate = document.getElementById('schedDateInput').value;
+            await apiRequest('tasks.php', {
+                method: 'POST',
+                body: { action: 'schedule_monthly', task_id: taskId, to_date: toDate },
+            });
+            modal.hide();
+            showToast(`Scheduled for ${toDate}`);
+            onDone();
+        } catch (err) {
+            showToast(err.message, true);
+        }
+    });
+    modal.show();
+}

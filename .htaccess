@@ -1,0 +1,12 @@
+# Prevent directory listing
+Options -Indexes
+
+# Block direct HTTP access to internal directories
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(config|src|database|logs|docs)/ - [F,L]
+</IfModule>
+
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
