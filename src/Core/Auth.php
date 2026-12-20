@@ -14,7 +14,8 @@ class Auth
             return;
         }
 
-        $config = require dirname(__DIR__, 2) . '/config/app.php';
+        $appConfigFile = dirname(__DIR__, 2) . '/config/app.php';
+        $config = file_exists($appConfigFile) ? (require $appConfigFile) : [];
         $lifetime = (int)($config['session_lifetime'] ?? 1209600);
         $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
             || (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443);

@@ -17,7 +17,8 @@ class Logger
 
     private static function write(string $level, string $message, array $context): void
     {
-        $config = require dirname(__DIR__, 2) . '/config/app.php';
+        $appConfigFile = dirname(__DIR__, 2) . '/config/app.php';
+        $config = file_exists($appConfigFile) ? (require $appConfigFile) : [];
         $logFile = $config['log_file'] ?? (dirname(__DIR__, 2) . '/logs/app.log');
         $logDir = dirname($logFile);
 
