@@ -1,31 +1,57 @@
 <?php
-declare(strict_types=1);
+// Required headers
+header("Access-Control-Allow-Origin: *");
+header("Content-Type: application/json; charset=UTF-8");
+header("Access-Control-Allow-Methods: OPTIONS,GET,POST,PUT,DELETE");
+header("Access-Control-Max-Age: 3600");
+header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With, X-CSRF-Token");
 
-require_once dirname(__DIR__) . '/src/Core/Bootstrap.php';
-
-use Everlog\Core\Auth;
-use Everlog\Core\Response;
-use Everlog\Services\SettingsService;
-
-$userId = Auth::requireUserId();
-$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-$service = new SettingsService();
-
-if ($method === 'GET') {
-    Response::success(['settings' => $service->getSettings($userId)]);
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(200);
+    exit();
 }
 
-Auth::verifyCsrf();
-$body = Response::getJsonBody();
-$action = $_GET['action'] ?? ($body['action'] ?? 'update');
+include_once '../config/database.php';
+include_once '../class/everlog.php';
 
-if ($method === 'POST' || $method === 'PUT') {
-    if ($action === 'password') {
-        $service->changePassword($userId, $body);
-        Response::success(['message' => 'Password updated successfully.']);
+$database = new Database();
+$db = $database->getConnection();
+if (!$db) {
+    http_response_code(500);
+    echo json_encode(["success" => false, "message" => $database->error ?: "Database connection failed."]);
+    exit();
+}
+
+$app = new Everlog($db);
+
+try {
+    $userId = $app->requireUserId();
+    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+    $service = $app->settings();
+
+    if ($method === 'GET') {
+        $app->sendSuccess(['settings' => $service->getSettings($userId)]);
     }
-    $updated = $service->updateSettings($userId, $body);
-    Response::success(['settings' => $updated, 'message' => 'Settings saved.']);
-}
 
-Response::error('Method not allowed.', 405);
+    $app->verifyCsrf();
+    $body = $app->getJsonBody();
+    $action = $_GET['action'] ?? ($body['action'] ?? 'update');
+
+    if ($method === 'POST' || $method === 'PUT') {
+        if ($action === 'password') {
+            $service->changePassword($userId, $body);
+            $app->sendSuccess(['message' => 'Password updated successfully.']);
+        }
+        $updated = $service->updateSettings($userId, $body);
+        $app->sendSuccess(['settings' => $updated, 'message' => 'Settings saved.']);
+    }
+
+    $app->sendError('Method not allowed.', 405);
+} catch (\Throwable $e) {
+    $app->logError('Settings endpoint error: ' . $e->getMessage(), [
+        'file' => basename($e->getFile()),
+        'line' => $e->getLine(),
+    ]);
+    $app->sendError($e->getMessage() ?: 'Server error.', 500);
+}
+?>

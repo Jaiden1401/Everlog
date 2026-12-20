@@ -1,44 +1,71 @@
 <?php
-declare(strict_types=1);
+// Required headers
+header("Access-Control-Allow-Origin: *");
+header("Content-Type: application/json; charset=UTF-8");
+header("Access-Control-Allow-Methods: OPTIONS,GET,POST,PUT,DELETE");
+header("Access-Control-Max-Age: 3600");
+header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With, X-CSRF-Token");
 
-require_once dirname(__DIR__) . '/src/Core/Bootstrap.php';
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(200);
+    exit();
+}
 
-use Everlog\Core\Auth;
-use Everlog\Core\Response;
+include_once '../config/database.php';
+include_once '../class/everlog.php';
+
 use Everlog\Core\Validator;
-use Everlog\Services\HabitService;
 
-$userId = Auth::requireUserId();
-$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-$service = new HabitService();
-
-if ($method === 'GET') {
-    $month = $_GET['month'] ?? gmdate('Y-m');
-    Response::success($service->getHabitsForMonth($userId, $month));
+$database = new Database();
+$db = $database->getConnection();
+if (!$db) {
+    http_response_code(500);
+    echo json_encode(["success" => false, "message" => $database->error ?: "Database connection failed."]);
+    exit();
 }
 
-Auth::verifyCsrf();
-$body = Response::getJsonBody();
-$action = $_GET['action'] ?? ($body['action'] ?? 'create');
+$app = new Everlog($db);
 
-if ($method !== 'POST' && $method !== 'PUT') {
-    Response::error('Method not allowed.', 405);
-}
+try {
+    $userId = $app->requireUserId();
+    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+    $service = $app->habits();
 
-switch ($action) {
-    case 'create':
-        Response::success(['habit' => $service->createHabit($userId, $body)], 201);
-        break;
-    case 'update':
-        $habitId = Validator::positiveInt($body['id'] ?? null);
-        if (!$habitId) Response::error('Valid habit id is required.', 422);
-        Response::success(['habit' => $service->updateHabit($userId, $habitId, $body)]);
-        break;
-    case 'log':
-        $habitId = Validator::positiveInt($body['habit_id'] ?? null);
-        if (!$habitId) Response::error('Valid habit_id is required.', 422);
-        Response::success(['log' => $service->logHabit($userId, $habitId, $body)]);
-        break;
-    default:
-        Response::error('Unknown habit action.', 400);
+    if ($method === 'GET') {
+        $month = $_GET['month'] ?? gmdate('Y-m');
+        $app->sendSuccess($service->getHabitsForMonth($userId, $month));
+    }
+
+    $app->verifyCsrf();
+    $body = $app->getJsonBody();
+    $action = $_GET['action'] ?? ($body['action'] ?? 'create');
+
+    if ($method !== 'POST' && $method !== 'PUT') {
+        $app->sendError('Method not allowed.', 405);
+    }
+
+    switch ($action) {
+        case 'create':
+            $app->sendSuccess(['habit' => $service->createHabit($userId, $body)], 201);
+            break;
+        case 'update':
+            $habitId = Validator::positiveInt($body['id'] ?? null);
+            if (!$habitId) $app->sendError('Valid habit id is required.', 422);
+            $app->sendSuccess(['habit' => $service->updateHabit($userId, $habitId, $body)]);
+            break;
+        case 'log':
+            $habitId = Validator::positiveInt($body['habit_id'] ?? null);
+            if (!$habitId) $app->sendError('Valid habit_id is required.', 422);
+            $app->sendSuccess(['log' => $service->logHabit($userId, $habitId, $body)]);
+            break;
+        default:
+            $app->sendError('Unknown habit action.', 400);
+    }
+} catch (\Throwable $e) {
+    $app->logError('Habits endpoint error: ' . $e->getMessage(), [
+        'file' => basename($e->getFile()),
+        'line' => $e->getLine(),
+    ]);
+    $app->sendError($e->getMessage() ?: 'Server error.', 500);
 }
+?>

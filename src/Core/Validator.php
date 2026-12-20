@@ -5,7 +5,7 @@ namespace Everlog\Core;
 
 class Validator
 {
-    public static function str(mixed $value, int $maxLength = 5000): string
+    public static function str($value, int $maxLength = 5000): string
     {
         if (!is_string($value) && !is_numeric($value)) {
             return '';
@@ -17,7 +17,7 @@ class Validator
         return substr($trimmed, 0, $maxLength);
     }
 
-    public static function nullableStr(mixed $value, int $maxLength = 5000): ?string
+    public static function nullableStr($value, int $maxLength = 5000): ?string
     {
         $s = self::str($value, $maxLength);
         return $s === '' ? null : $s;
@@ -45,12 +45,12 @@ class Validator
         return true;
     }
 
-    public static function isValidEnum(mixed $value, array $allowed): bool
+    public static function isValidEnum($value, array $allowed): bool
     {
         return is_string($value) && in_array($value, $allowed, true);
     }
 
-    public static function positiveInt(mixed $value): ?int
+    public static function positiveInt($value): ?int
     {
         if (is_int($value)) {
             return $value > 0 ? $value : null;

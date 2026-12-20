@@ -1,42 +1,69 @@
 <?php
-declare(strict_types=1);
+// Required headers
+header("Access-Control-Allow-Origin: *");
+header("Content-Type: application/json; charset=UTF-8");
+header("Access-Control-Allow-Methods: OPTIONS,GET,POST,PUT,DELETE");
+header("Access-Control-Max-Age: 3600");
+header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With, X-CSRF-Token");
 
-require_once dirname(__DIR__) . '/src/Core/Bootstrap.php';
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(200);
+    exit();
+}
 
-use Everlog\Core\Auth;
-use Everlog\Core\Response;
+include_once '../config/database.php';
+include_once '../class/everlog.php';
+
 use Everlog\Core\Validator;
-use Everlog\Services\JournalService;
 
-$userId = Auth::requireUserId();
-$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-$service = new JournalService();
-
-if ($method === 'GET') {
-    $date = $_GET['date'] ?? gmdate('Y-m-d');
-    Response::success($service->getDailyPage($userId, $date));
+$database = new Database();
+$db = $database->getConnection();
+if (!$db) {
+    http_response_code(500);
+    echo json_encode(["success" => false, "message" => $database->error ?: "Database connection failed."]);
+    exit();
 }
 
-Auth::verifyCsrf();
-$body = Response::getJsonBody();
-$action = $_GET['action'] ?? ($body['action'] ?? '');
+$app = new Everlog($db);
 
-if ($method === 'POST') {
-    if ($action === 'create_entry') {
-        $body['scope'] = $body['scope'] ?? 'daily';
-        Response::success(['entry' => $service->createEntry($userId, $body)], 201);
+try {
+    $userId = $app->requireUserId();
+    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+    $service = $app->journal();
+
+    if ($method === 'GET') {
+        $date = $_GET['date'] ?? gmdate('Y-m-d');
+        $app->sendSuccess($service->getDailyPage($userId, $date));
     }
-    if ($action === 'update_entry') {
-        $id = Validator::positiveInt($body['id'] ?? null);
-        if (!$id) Response::error('Valid entry id is required.', 422);
-        Response::success(['entry' => $service->updateEntry($userId, $id, $body)]);
+
+    $app->verifyCsrf();
+    $body = $app->getJsonBody();
+    $action = $_GET['action'] ?? ($body['action'] ?? '');
+
+    if ($method === 'POST') {
+        if ($action === 'create_entry') {
+            $body['scope'] = $body['scope'] ?? 'daily';
+            $app->sendSuccess(['entry' => $service->createEntry($userId, $body)], 201);
+        }
+        if ($action === 'update_entry') {
+            $id = Validator::positiveInt($body['id'] ?? null);
+            if (!$id) $app->sendError('Valid entry id is required.', 422);
+            $app->sendSuccess(['entry' => $service->updateEntry($userId, $id, $body)]);
+        }
+        if ($action === 'delete_entry') {
+            $id = Validator::positiveInt($body['id'] ?? null);
+            if (!$id) $app->sendError('Valid entry id is required.', 422);
+            $service->deleteEntry($userId, $id);
+            $app->sendSuccess(['message' => 'Entry deleted.']);
+        }
     }
-    if ($action === 'delete_entry') {
-        $id = Validator::positiveInt($body['id'] ?? null);
-        if (!$id) Response::error('Valid entry id is required.', 422);
-        $service->deleteEntry($userId, $id);
-        Response::success(['message' => 'Entry deleted.']);
-    }
+
+    $app->sendError('Invalid request.', 400);
+} catch (\Throwable $e) {
+    $app->logError('Daily endpoint error: ' . $e->getMessage(), [
+        'file' => basename($e->getFile()),
+        'line' => $e->getLine(),
+    ]);
+    $app->sendError($e->getMessage() ?: 'Server error.', 500);
 }
-
-Response::error('Invalid request.', 400);
+?>

@@ -1,50 +1,77 @@
 <?php
-declare(strict_types=1);
+// Required headers
+header("Access-Control-Allow-Origin: *");
+header("Content-Type: application/json; charset=UTF-8");
+header("Access-Control-Allow-Methods: OPTIONS,GET,POST,PUT,DELETE");
+header("Access-Control-Max-Age: 3600");
+header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With, X-CSRF-Token");
 
-require_once dirname(__DIR__) . '/src/Core/Bootstrap.php';
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(200);
+    exit();
+}
 
-use Everlog\Core\Auth;
-use Everlog\Core\Response;
+include_once '../config/database.php';
+include_once '../class/everlog.php';
+
 use Everlog\Core\Validator;
-use Everlog\Services\ThoughtService;
 
-$userId = Auth::requireUserId();
-$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-$service = new ThoughtService();
+$database = new Database();
+$db = $database->getConnection();
+if (!$db) {
+    http_response_code(500);
+    echo json_encode(["success" => false, "message" => $database->error ?: "Database connection failed."]);
+    exit();
+}
 
-if ($method === 'GET') {
-    $q = $_GET['q'] ?? null;
-    $tag = $_GET['tag'] ?? null;
-    $pinnedOnly = !empty($_GET['pinned']);
-    Response::success([
-        'thoughts' => $service->listThoughts($userId, $q, $tag, $pinnedOnly),
-        'tags'     => $service->listTags($userId),
+$app = new Everlog($db);
+
+try {
+    $userId = $app->requireUserId();
+    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+    $service = $app->thoughts();
+
+    if ($method === 'GET') {
+        $q = $_GET['q'] ?? null;
+        $tag = $_GET['tag'] ?? null;
+        $pinnedOnly = !empty($_GET['pinned']);
+        $app->sendSuccess([
+            'thoughts' => $service->listThoughts($userId, $q, $tag, $pinnedOnly),
+            'tags'     => $service->listTags($userId),
+        ]);
+    }
+
+    $app->verifyCsrf();
+    $body = $app->getJsonBody();
+    $action = $_GET['action'] ?? ($body['action'] ?? 'create');
+
+    if ($method !== 'POST') {
+        $app->sendError('Method not allowed.', 405);
+    }
+
+    switch ($action) {
+        case 'create':
+            $app->sendSuccess(['thought' => $service->createThought($userId, $body)], 201);
+            break;
+        case 'toggle_pin':
+            $id = Validator::positiveInt($body['id'] ?? null);
+            if (!$id) $app->sendError('Valid thought id is required.', 422);
+            $app->sendSuccess(['thought' => $service->togglePin($userId, $id)]);
+            break;
+        case 'delete':
+            $id = Validator::positiveInt($body['id'] ?? null);
+            if (!$id) $app->sendError('Valid thought id is required.', 422);
+            $service->deleteThought($userId, $id);
+            $app->sendSuccess(['message' => 'Thought deleted.']);
+            break;
+        default:
+            $app->sendError('Unknown thought action.', 400);
+    }
+} catch (\Throwable $e) {
+    $app->logError('Thoughts endpoint error: ' . $e->getMessage(), [
+        'file' => basename($e->getFile()),
+        'line' => $e->getLine(),
     ]);
+    $app->sendError($e->getMessage() ?: 'Server error.', 500);
 }
-
-Auth::verifyCsrf();
-$body = Response::getJsonBody();
-$action = $_GET['action'] ?? ($body['action'] ?? 'create');
-
-if ($method !== 'POST') {
-    Response::error('Method not allowed.', 405);
-}
-
-switch ($action) {
-    case 'create':
-        Response::success(['thought' => $service->createThought($userId, $body)], 201);
-        break;
-    case 'toggle_pin':
-        $id = Validator::positiveInt($body['id'] ?? null);
-        if (!$id) Response::error('Valid thought id is required.', 422);
-        Response::success(['thought' => $service->togglePin($userId, $id)]);
-        break;
-    case 'delete':
-        $id = Validator::positiveInt($body['id'] ?? null);
-        if (!$id) Response::error('Valid thought id is required.', 422);
-        $service->deleteThought($userId, $id);
-        Response::success(['message' => 'Thought deleted.']);
-        break;
-    default:
-        Response::error('Unknown thought action.', 400);
-}
+?>

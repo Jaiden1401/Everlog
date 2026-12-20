@@ -1,82 +1,84 @@
 <?php
-declare(strict_types=1);
+// Required headers
+header("Access-Control-Allow-Origin: *");
+header("Content-Type: application/json; charset=UTF-8");
+header("Access-Control-Allow-Methods: OPTIONS,GET,POST,PUT,DELETE");
+header("Access-Control-Max-Age: 3600");
+header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With, X-CSRF-Token");
 
-require_once dirname(__DIR__) . '/src/Core/Bootstrap.php';
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(200);
+    exit();
+}
 
-use Everlog\Core\Auth;
-use Everlog\Core\Database;
-use Everlog\Core\Response;
+include_once '../config/database.php';
+include_once '../class/everlog.php';
+
 use Everlog\Core\Validator;
-use Everlog\Services\GoalService;
-use Everlog\Services\HabitService;
-use Everlog\Services\JournalService;
-use Everlog\Services\TaskService;
-use Everlog\Services\ThoughtService;
 
-$userId = Auth::requireUserId();
-if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
-    Response::error('Method not allowed.', 405);
+$database = new Database();
+$db = $database->getConnection();
+if (!$db) {
+    http_response_code(500);
+    echo json_encode(["success" => false, "message" => $database->error ?: "Database connection failed."]);
+    exit();
 }
 
-$date = $_GET['date'] ?? gmdate('Y-m-d');
-if (!Validator::isValidDate($date)) {
-    $date = gmdate('Y-m-d');
+$app = new Everlog($db);
+
+try {
+    $userId = $app->requireUserId();
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
+        $app->sendError('Method not allowed.', 405);
+    }
+
+    $date = $_GET['date'] ?? gmdate('Y-m-d');
+    if (!Validator::isValidDate($date)) {
+        $date = gmdate('Y-m-d');
+    }
+    $month = substr($date, 0, 7);
+
+    $todayTasks = $app->tasks()->getDailyOccurrences($userId, $date);
+    $monthlyPage = $app->journal()->getMonthlyPage($userId, $month);
+    $habitsMonth = $app->habits()->getHabitsForMonth($userId, $month);
+
+    $activeHabits = array_values(array_filter(
+        $habitsMonth['habits'],
+        fn(array $h) => $h['status'] === 'active'
+    ));
+
+    $allGoals = $app->goals()->listGoals($userId);
+    $selectedGoals = array_slice(array_values(array_filter(
+        $allGoals,
+        fn(array $g) => in_array($g['status'], ['in_progress', 'not_started'], true)
+            && ($g['goal_type'] === 'long_term' || ($g['goal_type'] === 'annual' && (int)$g['target_year'] === (int)substr($date, 0, 4)))
+    )), 0, 5);
+
+    $upcomingEvents = $app->getUpcomingEvents($userId, $date, $month);
+    $thoughts = $app->thoughts()->listThoughts($userId, null, null, false);
+    $featuredThought = $thoughts[0] ?? null;
+
+    $app->sendSuccess([
+        'date'             => $date,
+        'month'            => $month,
+        'today_tasks'      => $todayTasks,
+        'monthly'          => [
+            'goals'            => $monthlyPage['goals'],
+            'open_tasks'       => array_values(array_filter($monthlyPage['tasks'], fn($t) => $t['occurrence_status'] === 'open')),
+            'all_tasks_count'  => count($monthlyPage['tasks']),
+            'done_tasks_count' => count(array_filter($monthlyPage['tasks'], fn($t) => $t['occurrence_status'] === 'completed')),
+            'events'           => array_slice($monthlyPage['events'], 0, 5),
+        ],
+        'habits'           => $activeHabits,
+        'goals'            => $selectedGoals,
+        'upcoming_events'  => $upcomingEvents,
+        'featured_thought' => $featuredThought,
+    ]);
+} catch (\Throwable $e) {
+    $app->logError('Dashboard endpoint error: ' . $e->getMessage(), [
+        'file' => basename($e->getFile()),
+        'line' => $e->getLine(),
+    ]);
+    $app->sendError($e->getMessage() ?: 'Server error.', 500);
 }
-$month = substr($date, 0, 7);
-
-$taskService = new TaskService();
-$journalService = new JournalService();
-$habitService = new HabitService();
-$goalService = new GoalService();
-$thoughtService = new ThoughtService();
-
-$todayTasks = $taskService->getDailyOccurrences($userId, $date);
-$monthlyPage = $journalService->getMonthlyPage($userId, $month);
-$habitsMonth = $habitService->getHabitsForMonth($userId, $month);
-
-// Active habits only for dashboard
-$activeHabits = array_values(array_filter(
-    $habitsMonth['habits'],
-    fn(array $h) => $h['status'] === 'active'
-));
-
-// Selection of active goals (long-term + current annual)
-$allGoals = $goalService->listGoals($userId);
-$selectedGoals = array_slice(array_values(array_filter(
-    $allGoals,
-    fn(array $g) => in_array($g['status'], ['in_progress', 'not_started'], true)
-        && ($g['goal_type'] === 'long_term' || ($g['goal_type'] === 'annual' && (int)$g['target_year'] === (int)substr($date, 0, 4)))
-)), 0, 5);
-
-// Upcoming future-log events from today onwards
-$db = Database::getConnection();
-$upStmt = $db->prepare(
-    'SELECT id, entry_date, entry_month, title, scope
-     FROM journal_entries
-     WHERE user_id = :uid AND entry_type = "event" AND (entry_date >= :today OR (entry_date IS NULL AND entry_month >= :mo))
-     ORDER BY COALESCE(entry_date, CONCAT(entry_month, "-01")) ASC
-     LIMIT 6'
-);
-$upStmt->execute([':uid' => $userId, ':today' => $date, ':mo' => $month]);
-$upcomingEvents = $upStmt->fetchAll();
-
-// Pinned or most recent quick thought
-$thoughts = $thoughtService->listThoughts($userId, null, null, false);
-$featuredThought = $thoughts[0] ?? null;
-
-Response::success([
-    'date'             => $date,
-    'month'            => $month,
-    'today_tasks'      => $todayTasks,
-    'monthly'          => [
-        'goals'      => $monthlyPage['goals'],
-        'open_tasks' => array_values(array_filter($monthlyPage['tasks'], fn($t) => $t['occurrence_status'] === 'open')),
-        'all_tasks_count' => count($monthlyPage['tasks']),
-        'done_tasks_count' => count(array_filter($monthlyPage['tasks'], fn($t) => $t['occurrence_status'] === 'completed')),
-        'events'     => array_slice($monthlyPage['events'], 0, 5),
-    ],
-    'habits'           => $activeHabits,
-    'goals'            => $selectedGoals,
-    'upcoming_events'  => $upcomingEvents,
-    'featured_thought' => $featuredThought,
-]);
+?>

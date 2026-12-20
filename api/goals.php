@@ -1,56 +1,83 @@
 <?php
-declare(strict_types=1);
+// Required headers
+header("Access-Control-Allow-Origin: *");
+header("Content-Type: application/json; charset=UTF-8");
+header("Access-Control-Allow-Methods: OPTIONS,GET,POST,PUT,DELETE");
+header("Access-Control-Max-Age: 3600");
+header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With, X-CSRF-Token");
 
-require_once dirname(__DIR__) . '/src/Core/Bootstrap.php';
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(200);
+    exit();
+}
 
-use Everlog\Core\Auth;
-use Everlog\Core\Response;
+include_once '../config/database.php';
+include_once '../class/everlog.php';
+
 use Everlog\Core\Validator;
-use Everlog\Services\GoalService;
 
-$userId = Auth::requireUserId();
-$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-$service = new GoalService();
+$database = new Database();
+$db = $database->getConnection();
+if (!$db) {
+    http_response_code(500);
+    echo json_encode(["success" => false, "message" => $database->error ?: "Database connection failed."]);
+    exit();
+}
 
-if ($method === 'GET') {
-    if (!empty($_GET['id'])) {
-        $goalId = Validator::positiveInt($_GET['id']);
-        if (!$goalId) Response::error('Invalid goal id.', 422);
-        Response::success(['goal' => $service->getGoalDetails($userId, $goalId)]);
+$app = new Everlog($db);
+
+try {
+    $userId = $app->requireUserId();
+    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+    $service = $app->goals();
+
+    if ($method === 'GET') {
+        if (!empty($_GET['id'])) {
+            $goalId = Validator::positiveInt($_GET['id']);
+            if (!$goalId) $app->sendError('Invalid goal id.', 422);
+            $app->sendSuccess(['goal' => $service->getGoalDetails($userId, $goalId)]);
+        }
+        $type = $_GET['goal_type'] ?? null;
+        $year = isset($_GET['year']) && $_GET['year'] !== '' ? (int)$_GET['year'] : null;
+        $month = $_GET['month'] ?? null;
+        $app->sendSuccess(['goals' => $service->listGoals($userId, $type, $year, $month)]);
     }
-    $type = $_GET['goal_type'] ?? null;
-    $year = isset($_GET['year']) && $_GET['year'] !== '' ? (int)$_GET['year'] : null;
-    $month = $_GET['month'] ?? null;
-    Response::success(['goals' => $service->listGoals($userId, $type, $year, $month)]);
-}
 
-Auth::verifyCsrf();
-$body = Response::getJsonBody();
-$action = $_GET['action'] ?? ($body['action'] ?? 'create');
+    $app->verifyCsrf();
+    $body = $app->getJsonBody();
+    $action = $_GET['action'] ?? ($body['action'] ?? 'create');
 
-if ($method !== 'POST' && $method !== 'PUT') {
-    Response::error('Method not allowed.', 405);
-}
+    if ($method !== 'POST' && $method !== 'PUT') {
+        $app->sendError('Method not allowed.', 405);
+    }
 
-switch ($action) {
-    case 'create':
-        Response::success(['goal' => $service->createGoal($userId, $body)], 201);
-        break;
-    case 'update':
-        $goalId = Validator::positiveInt($body['id'] ?? null);
-        if (!$goalId) Response::error('Valid goal id is required.', 422);
-        Response::success(['goal' => $service->updateGoal($userId, $goalId, $body)]);
-        break;
-    case 'add_milestone':
-        $goalId = Validator::positiveInt($body['goal_id'] ?? null);
-        if (!$goalId) Response::error('Valid goal_id is required.', 422);
-        Response::success(['goal' => $service->addMilestone($userId, $goalId, (string)($body['title'] ?? ''))], 201);
-        break;
-    case 'toggle_milestone':
-        $mid = Validator::positiveInt($body['milestone_id'] ?? null);
-        if (!$mid) Response::error('Valid milestone_id is required.', 422);
-        Response::success(['goal' => $service->toggleMilestone($userId, $mid)]);
-        break;
-    default:
-        Response::error('Unknown goal action.', 400);
+    switch ($action) {
+        case 'create':
+            $app->sendSuccess(['goal' => $service->createGoal($userId, $body)], 201);
+            break;
+        case 'update':
+            $goalId = Validator::positiveInt($body['id'] ?? null);
+            if (!$goalId) $app->sendError('Valid goal id is required.', 422);
+            $app->sendSuccess(['goal' => $service->updateGoal($userId, $goalId, $body)]);
+            break;
+        case 'add_milestone':
+            $goalId = Validator::positiveInt($body['goal_id'] ?? null);
+            if (!$goalId) $app->sendError('Valid goal_id is required.', 422);
+            $app->sendSuccess(['goal' => $service->addMilestone($userId, $goalId, (string)($body['title'] ?? ''))], 201);
+            break;
+        case 'toggle_milestone':
+            $mid = Validator::positiveInt($body['milestone_id'] ?? null);
+            if (!$mid) $app->sendError('Valid milestone_id is required.', 422);
+            $app->sendSuccess(['goal' => $service->toggleMilestone($userId, $mid)]);
+            break;
+        default:
+            $app->sendError('Unknown goal action.', 400);
+    }
+} catch (\Throwable $e) {
+    $app->logError('Goals endpoint error: ' . $e->getMessage(), [
+        'file' => basename($e->getFile()),
+        'line' => $e->getLine(),
+    ]);
+    $app->sendError($e->getMessage() ?: 'Server error.', 500);
 }
+?>

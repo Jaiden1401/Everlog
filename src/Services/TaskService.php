@@ -445,14 +445,19 @@ class TaskService
     {
         $dt = new \DateTimeImmutable($currentDate);
         $interval = max(1, (int)$rule['interval_value']);
-        return match ($rule['frequency']) {
-            'daily'   => $dt->modify("+{$interval} days")->format('Y-m-d'),
-            'weekly'  => $dt->modify("+{$interval} weeks")->format('Y-m-d'),
-            'monthly' => $dt->modify("+{$interval} months")->format('Y-m-d'),
-            'yearly'  => $dt->modify("+{$interval} years")->format('Y-m-d'),
-            'custom'  => $dt->modify("+{$interval} days")->format('Y-m-d'),
-            default   => null,
-        };
+        switch ($rule['frequency']) {
+            case 'daily':
+            case 'custom':
+                return $dt->modify("+{$interval} days")->format('Y-m-d');
+            case 'weekly':
+                return $dt->modify("+{$interval} weeks")->format('Y-m-d');
+            case 'monthly':
+                return $dt->modify("+{$interval} months")->format('Y-m-d');
+            case 'yearly':
+                return $dt->modify("+{$interval} years")->format('Y-m-d');
+            default:
+                return null;
+        }
     }
 
     private function insertOccurrence(int $userId, int $taskId, string $type, ?string $date, ?string $month): int
