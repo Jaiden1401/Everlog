@@ -14,53 +14,78 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 include_once '../config/database.php';
 include_once '../class/everlog.php';
 
-$database = new Database();
-$db = $database->getConnection();
-if (!$db) {
-    http_response_code(500);
-    echo json_encode(["success" => false, "message" => $database->error ?: "Database connection failed."]);
-    exit();
-}
-
-$app = new Everlog($db);
-
 try {
-    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-    $action = $_GET['action'] ?? '';
-    $service = $app->auth();
+    $database = new Database();
+    $db = $database->getConnection();
 
-    if ($method === 'GET' && $action === 'session') {
-        $app->sendSuccess($service->getSessionInfo());
+    if (!$db) {
+        http_response_code(500);
+        echo json_encode(["success" => false, "message" => $database->error ?: "Database could not be connected."]);
+        exit();
     }
 
-    $app->verifyCsrf();
-    $body = $app->getJsonBody();
-    if ($action === '' && isset($body['action'])) {
-        $action = (string)$body['action'];
+    $app = new Everlog($db);
+
+    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+    $action = $_GET['action'] ?? '';
+
+    if ($method === 'GET' && $action === 'session') {
+        http_response_code(200);
+        echo json_encode($app->getSessionInfo());
+        exit();
+    }
+
+    $rawBody = file_get_contents("php://input");
+    $data = json_decode($rawBody);
+    if ($action === '' && isset($data->action)) {
+        $action = (string)$data->action;
     }
 
     if ($method !== 'POST') {
-        $app->sendError('Method not allowed.', 405);
+        http_response_code(405);
+        echo json_encode(["success" => false, "message" => "Method not allowed."]);
+        exit();
     }
 
-    switch ($action) {
-        case 'register':
-            $app->sendSuccess($service->register($body), 201);
-            break;
-        case 'login':
-            $app->sendSuccess($service->login($body));
-            break;
-        case 'logout':
-            $app->sendSuccess($service->logout());
-            break;
-        default:
-            $app->sendError('Unknown auth action.', 400);
+    if ($action === 'register') {
+        if (!empty($data->email) && !empty($data->password)) {
+            $displayName = isset($data->display_name) ? $data->display_name : null;
+            $timezone = isset($data->timezone) ? $data->timezone : 'UTC';
+            $result = $app->register($data->email, $data->password, $displayName, $timezone);
+            http_response_code($result['success'] ? 201 : 400);
+            echo json_encode($result);
+        } else {
+            http_response_code(422);
+            echo json_encode(["success" => false, "message" => "Email and password are required."]);
+        }
+        exit();
     }
+
+    if ($action === 'login') {
+        if (!empty($data->email) && !empty($data->password)) {
+            $result = $app->login($data->email, $data->password);
+            http_response_code($result['success'] ? 200 : 401);
+            echo json_encode($result);
+        } else {
+            http_response_code(422);
+            echo json_encode(["success" => false, "message" => "Email and password are required."]);
+        }
+        exit();
+    }
+
+    if ($action === 'logout') {
+        http_response_code(200);
+        echo json_encode($app->logout());
+        exit();
+    }
+
+    http_response_code(400);
+    echo json_encode(["success" => false, "message" => "Unknown auth action."]);
 } catch (\Throwable $e) {
-    $app->logError('Auth endpoint error: ' . $e->getMessage(), [
-        'file' => basename($e->getFile()),
-        'line' => $e->getLine(),
+    http_response_code(500);
+    echo json_encode([
+        "success" => false,
+        "message" => $e->getMessage() . " (" . basename($e->getFile()) . ":" . $e->getLine() . ")"
     ]);
-    $app->sendError($e->getMessage() ?: 'Server error.', 500);
 }
 ?>
