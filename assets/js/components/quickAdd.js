@@ -101,6 +101,10 @@ function renderQuickAddFieldsInner() {
                     <button type="button" class="seg" data-scope="monthly">Monthly list</button>
                 </div>
             </div>
+            <div class="mb-3 d-none" id="qaTaskMonthWrap">
+                <label class="form-label small text-muted-journal">Month</label>
+                <input type="month" id="qaTaskMonth" class="form-control journal-input" value="${month}">
+            </div>
             <div class="mb-3">
                 <label class="form-label small text-muted-journal" id="qaTaskDateLabel">Day</label>
                 <input type="date" id="qaTaskDate" class="form-control journal-input" value="${date}">
@@ -141,11 +145,12 @@ function renderQuickAddFieldsInner() {
         const repeatWrap = container.querySelector('#qaTaskRepeatWrap');
         const applyScope = (scope) => {
             repeatWrap.classList.toggle('d-none', scope !== 'monthly');
+            container.querySelector('#qaTaskMonthWrap').classList.toggle('d-none', scope !== 'monthly');
             if (scope === 'monthly') {
                 dateLabel.textContent = 'Due date (optional)';
                 dateInput.required = false;
                 dateInput.value = '';
-                dateHint.textContent = `Stays on ${month}'s task list. With a due date it also appears on that day.`;
+                dateHint.textContent = 'Stays on that month\'s task list. With a due date it also appears on that day.';
             } else {
                 dateLabel.textContent = 'Day';
                 dateInput.required = true;
@@ -398,7 +403,7 @@ async function handleQuickAddSubmit(e) {
                     priority: segValue('qaTaskPrioSeg', 'prio') || 'medium',
                     origin_type: scope,
                     origin_date: scope === 'daily' ? (picked || date) : null,
-                    origin_month: scope === 'daily' ? (picked || date).slice(0, 7) : month,
+                    origin_month: scope === 'daily' ? (picked || date).slice(0, 7) : (document.getElementById('qaTaskMonth').value || month),
                     due_date: picked,
                     due_time: document.getElementById('qaTaskTime').value || null,
                     notes: document.getElementById('qaTaskNotes').value.trim(),
