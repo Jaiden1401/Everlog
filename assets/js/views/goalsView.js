@@ -1,9 +1,37 @@
 import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
 import { bindRowMenu, menuButtonHtml, softDelete } from '../components/actions.js';
+import { openQuickAdd } from '../components/quickAdd.js';
 import { escapeHtml, loadingHtml, emptyHtml, showToast, startLoading } from '../utils.js';
 
 let activeGoalTab = 'annual';
+let goalMonth = null;
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function shiftMonth(key, delta) {
+    const [y, m] = key.split('-').map(Number);
+    const d = new Date(y, m - 1 + delta, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function monthLabel(key) {
+    const [y, m] = key.split('-').map(Number);
+    return `${MONTH_SHORT[m - 1]} ${y}`;
+}
+
+function monthsTagsHtml(months) {
+    return (months || []).map(m => `<span class="tag-pill">${escapeHtml(monthLabel(m))}</span>`).join(' ');
+}
+
+/** Compact bar chart of how a linked habit went each month. */
+export function trendHtml(trend) {
+    if (!trend || trend.length === 0) return '';
+    return `<div class="trend-bars" role="img" aria-label="Monthly progress">${trend.map(t => `
+        <div class="trend-col" title="${escapeHtml(monthLabel(t.month))}: ${t.pct}% (${t.done} of ${t.eligible})">
+            <div class="trend-bar"><div class="trend-fill" style="height:${Math.max(2, t.pct)}%"></div></div>
+            <div class="trend-label">${escapeHtml(MONTH_SHORT[Number(t.month.slice(5, 7)) - 1])}</div>
+        </div>`).join('')}</div>`;
+}
 
 export async function renderGoalsView(container) {
     const year = appState.currentYear || new Date().getFullYear();
@@ -14,10 +42,11 @@ export async function renderGoalsView(container) {
         const goals = res.goals || [];
         const reload = () => renderGoalsView(container);
 
+        if (!goalMonth) goalMonth = appState.currentMonth || new Date().toISOString().slice(0, 7);
         const filtered = goals.filter(g => {
             if (activeGoalTab === 'long_term') return g.goal_type === 'long_term';
             if (activeGoalTab === 'annual') return g.goal_type === 'annual' && Number(g.target_year) === year;
-            return g.goal_type === 'monthly';
+            return g.target_month === goalMonth || (g.months || []).includes(goalMonth);
         });
 
         container.innerHTML = `
@@ -38,6 +67,13 @@ export async function renderGoalsView(container) {
                         <button type="button" class="btn btn-sm btn-ghost-journal" id="goalNextYear"><i class="bi bi-chevron-right"></i></button>
                     </div>
                 ` : ''}
+                ${activeGoalTab === 'monthly' ? `
+                    <div class="d-flex align-items-center gap-1">
+                        <button type="button" class="btn btn-sm btn-ghost-journal" id="goalPrevMonth"><i class="bi bi-chevron-left"></i></button>
+                        <span class="small fw-semibold px-1">${escapeHtml(monthLabel(goalMonth))}</span>
+                        <button type="button" class="btn btn-sm btn-ghost-journal" id="goalNextMonth"><i class="bi bi-chevron-right"></i></button>
+                    </div>
+                ` : ''}
             </div>
 
             <div id="goalsList"></div>
@@ -55,7 +91,17 @@ export async function renderGoalsView(container) {
         const ny = document.getElementById('goalNextYear');
         if (ny) ny.addEventListener('click', () => { appState.currentYear = year + 1; reload(); });
 
-        document.getElementById('newGoalBtn').addEventListener('click', () => openCreateGoalModal(year, reload));
+        const pm = document.getElementById('goalPrevMonth');
+        if (pm) pm.addEventListener('click', () => { goalMonth = shiftMonth(goalMonth, -1); reload(); });
+        const nm = document.getElementById('goalNextMonth');
+        if (nm) nm.addEventListener('click', () => { goalMonth = shiftMonth(goalMonth, 1); reload(); });
+
+        document.getElementById('newGoalBtn').addEventListener('click', () => {
+            openQuickAdd('goal', {
+                goal_type: activeGoalTab,
+                month: activeGoalTab === 'monthly' ? goalMonth : null,
+            });
+        });
 
         const listEl = document.getElementById('goalsList');
         if (filtered.length === 0) {
@@ -76,8 +122,12 @@ export async function renderGoalsView(container) {
                             ${menuButtonHtml('Goal actions')}
                         </div>
                     </div>
+                    ${(g.habit_progress || (g.months && g.months.length)) ? `<div class="d-flex flex-wrap gap-1 mb-2">
+                        ${g.habit_progress ? `<span class="tag-pill"><i class="bi bi-arrow-repeat me-1"></i>${escapeHtml(g.habit_progress.habit.name)}</span>` : ''}
+                        ${monthsTagsHtml(g.months)}
+                    </div>` : ''}
                     <div class="d-flex justify-content-between small text-muted-journal mb-1">
-                        <span>${g.target_month || g.target_year || g.target_timeframe || 'Ongoing'}</span>
+                        <span>${g.target_month || g.target_year || g.target_timeframe || 'Ongoing'}${g.habit_progress ? ` · ${g.habit_progress.done} of ${g.habit_progress.eligible} ${g.habit_progress.unit}` : ''}</span>
                         <span>${g.progress_pct}%</span>
                     </div>
                     <div class="progress-journal"><div class="progress-journal-bar" style="width:${g.progress_pct}%"></div></div>
@@ -96,64 +146,7 @@ export async function renderGoalsView(container) {
     }
 }
 
-function openCreateGoalModal(year, onDone) {
-    const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('appModal'));
-    document.getElementById('appModalTitle').textContent = 'New Goal';
-    document.getElementById('appModalBody').innerHTML = `
-        <form id="createGoalForm">
-            <div class="mb-2">
-                <label class="form-label small text-muted-journal">Title</label>
-                <input type="text" id="cgTitle" class="form-control journal-input" required>
-            </div>
-            <div class="row g-2 mb-2">
-                <div class="col-6">
-                    <label class="form-label small text-muted-journal">Category</label>
-                    <select id="cgType" class="form-select journal-input">
-                        <option value="annual" ${activeGoalTab === 'annual' ? 'selected' : ''}>Annual (${year})</option>
-                        <option value="long_term" ${activeGoalTab === 'long_term' ? 'selected' : ''}>Long-Term</option>
-                        <option value="monthly" ${activeGoalTab === 'monthly' ? 'selected' : ''}>Monthly</option>
-                    </select>
-                </div>
-                <div class="col-6">
-                    <label class="form-label small text-muted-journal">Timeframe / Year</label>
-                    <input type="text" id="cgTimeframe" class="form-control journal-input" placeholder="e.g. 2-3 years" value="${activeGoalTab === 'annual' ? year : ''}">
-                </div>
-            </div>
-            <div class="mb-3">
-                <label class="form-label small text-muted-journal">Description</label>
-                <textarea id="cgDesc" class="form-control journal-input" rows="2"></textarea>
-            </div>
-            <button type="submit" class="btn btn-accent w-100">Create Goal</button>
-        </form>
-    `;
-
-    document.getElementById('createGoalForm').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const gType = document.getElementById('cgType').value;
-        try {
-            await apiRequest('goals.php', {
-                method: 'POST',
-                body: {
-                    action: 'create',
-                    goal_type: gType,
-                    target_year: gType === 'annual' ? year : null,
-                    target_month: gType === 'monthly' ? appState.currentMonth : null,
-                    target_timeframe: document.getElementById('cgTimeframe').value.trim(),
-                    title: document.getElementById('cgTitle').value.trim(),
-                    description: document.getElementById('cgDesc').value.trim(),
-                },
-            });
-            modal.hide();
-            showToast('Goal created');
-            onDone();
-        } catch (err) {
-            showToast(err.message, true);
-        }
-    });
-    modal.show();
-}
-
-async function openGoalDetailModal(goalId, onDone, openEdit = false) {
+export async function openGoalDetailModal(goalId, onDone, openEdit = false) {
     const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('appModal'));
     document.getElementById('appModalTitle').textContent = 'Goal Progress & History';
     const body = document.getElementById('appModalBody');
@@ -208,12 +201,38 @@ async function openGoalDetailModal(goalId, onDone, openEdit = false) {
                         ${g.goal_type === 'long_term' ? `<div class="col-6"><label class="form-label small text-muted-journal">Timeframe</label>
                             <input type="text" id="egTimeframe" class="form-control journal-input" placeholder="e.g. 3 years" value="${escapeHtml(g.target_timeframe || '')}"></div>` : ''}
                     </div>
+                    ${g.goal_type !== 'monthly' ? `<div class="mb-3">
+                        <label class="form-label small text-muted-journal">Focus months — also shown on those months' pages</label>
+                        <div class="month-chips" id="egMonths">
+                            ${MONTH_SHORT.map((n, i) => {
+                                const y = g.target_year || new Date().getFullYear();
+                                const key = `${y}-${String(i + 1).padStart(2, '0')}`;
+                                return `<button type="button" class="month-chip ${(g.months || []).includes(key) ? 'active' : ''}" data-month="${key}">${n}</button>`;
+                            }).join('')}
+                        </div>
+                        ${(g.months || []).filter(m => Number(m.slice(0, 4)) !== Number(g.target_year || new Date().getFullYear())).length
+                            ? `<div class="form-text small text-muted-journal">Also set for: ${monthsTagsHtml((g.months || []).filter(m => Number(m.slice(0, 4)) !== Number(g.target_year || new Date().getFullYear())))}</div>` : ''}
+                    </div>` : ''}
+                    <div class="mb-3">
+                        <label class="form-label small text-muted-journal">Track with a habit</label>
+                        <select id="egHabit" class="form-select journal-input"><option value="">None — update progress manually</option></select>
+                    </div>
                     <div class="d-flex justify-content-between">
                         <button type="submit" class="btn btn-sm btn-accent">Save details</button>
                         <button type="button" class="btn btn-sm btn-ghost-journal text-danger-journal" id="deleteGoalBtn"><i class="bi bi-trash3 me-1"></i>Delete goal</button>
                     </div>
                 </form>
             </details>
+
+            ${g.habit_progress ? `
+                <div class="habit-progress-panel mb-3">
+                    <div class="d-flex justify-content-between align-items-baseline">
+                        <span class="small fw-semibold"><i class="bi bi-arrow-repeat me-1"></i>${escapeHtml(g.habit_progress.habit.name)}</span>
+                        <span class="fw-semibold">${g.habit_progress.pct}%</span>
+                    </div>
+                    <div class="small text-muted-journal mb-2">${g.habit_progress.done} of ${g.habit_progress.eligible} ${g.habit_progress.unit} · ${escapeHtml(g.habit_progress.from)} → ${escapeHtml(g.habit_progress.to)}</div>
+                    ${trendHtml(g.habit_progress.trend)}
+                </div>` : (g.habit_id ? `<div class="small text-muted-journal mb-3">The linked habit is no longer available; progress is frozen at ${g.progress_pct}%.</div>` : '')}
 
             <form id="updateGoalForm" class="mb-4 p-3 rounded" style="background:var(--bg-base);border:1px solid var(--border-subtle);">
                 <div class="row g-2 mb-2">
@@ -227,7 +246,7 @@ async function openGoalDetailModal(goalId, onDone, openEdit = false) {
                     </div>
                     <div class="col-6">
                         <label class="form-label small text-muted-journal">Progress (%)</label>
-                        <input type="number" id="ugPct" class="form-control form-control-sm journal-input" min="0" max="100" value="${g.progress_pct}">
+                        <input type="number" id="ugPct" class="form-control form-control-sm journal-input" min="0" max="100" value="${g.progress_pct}" ${g.habit_progress ? 'disabled title="Worked out from the linked habit"' : ''}>
                     </div>
                 </div>
                 <div class="mb-2">
@@ -263,6 +282,13 @@ async function openGoalDetailModal(goalId, onDone, openEdit = false) {
             if (yr) payload.target_year = Number(yr.value) || null;
             if (mo) payload.target_month = mo.value || null;
             if (tf) payload.target_timeframe = tf.value.trim();
+            payload.habit_id = Number(document.getElementById('egHabit').value) || null;
+            const chips = document.querySelectorAll('#egMonths .month-chip');
+            if (chips.length) {
+                const shown = new Set([...chips].map(c => c.dataset.month));
+                const keep = (g.months || []).filter(m => !shown.has(m));   // months outside the shown year stay as they are
+                payload.months = [...keep, ...[...chips].filter(c => c.classList.contains('active')).map(c => c.dataset.month)];
+            }
             try {
                 await apiRequest('goals.php', { method: 'POST', body: payload });
                 showToast('Goal updated');
@@ -272,6 +298,21 @@ async function openGoalDetailModal(goalId, onDone, openEdit = false) {
                 showToast(err.message, true);
             }
         });
+
+        body.querySelectorAll('#egMonths .month-chip').forEach(chip => {
+            chip.addEventListener('click', () => chip.classList.toggle('active'));
+        });
+        apiRequest('habits.php', { params: { action: 'list' } }).then(r => {
+            const sel = document.getElementById('egHabit');
+            if (!sel) return;
+            (r.habits || []).forEach(h => {
+                const opt = document.createElement('option');
+                opt.value = h.id;
+                opt.textContent = h.name + (h.status !== 'active' ? ` (${h.status})` : '');
+                if (Number(g.habit_id) === Number(h.id)) opt.selected = true;
+                sel.appendChild(opt);
+            });
+        }).catch(() => {});
 
         document.getElementById('deleteGoalBtn').addEventListener('click', () => {
             modal.hide();
@@ -323,7 +364,7 @@ async function openGoalDetailModal(goalId, onDone, openEdit = false) {
                         action: 'update',
                         id: goalId,
                         status: document.getElementById('ugStatus').value,
-                        progress_pct: Number(document.getElementById('ugPct').value),
+                        ...(g.habit_progress ? {} : { progress_pct: Number(document.getElementById('ugPct').value) }),
                         update_note: document.getElementById('ugNote').value.trim(),
                     },
                 });

@@ -83,8 +83,19 @@ class HabitService
             $statsByHabit[(int)$s['habit_id']] = $s;
         }
 
+        $goalStmt = $this->db->prepare(
+            'SELECT id, habit_id, title, status, goal_type FROM goals
+             WHERE user_id = :uid AND habit_id IS NOT NULL AND deleted_at IS NULL'
+        );
+        $goalStmt->execute([':uid' => $userId]);
+        $goalsByHabit = [];
+        foreach ($goalStmt->fetchAll() as $g) {
+            $goalsByHabit[(int)$g['habit_id']][] = $g;
+        }
+
         foreach ($habits as &$h) {
             $hid = (int)$h['id'];
+            $h['linked_goals'] = $goalsByHabit[$hid] ?? [];
             $h['logs'] = $logsByHabit[$hid] ?? [];
             $h['stats'] = $statsByHabit[$hid] ?? [
                 'total_completed' => 0,
@@ -98,6 +109,78 @@ class HabitService
         return [
             'month'  => $month,
             'habits' => $habits,
+        ];
+    }
+
+    /** Every live habit, for pickers (e.g. linking a goal to a habit). */
+    public function listAll(int $userId): array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT id, name, habit_type, frequency_period, status FROM habits
+             WHERE user_id = :uid AND deleted_at IS NULL
+             ORDER BY FIELD(status, "active", "paused", "archived"), name ASC'
+        );
+        $stmt->execute([':uid' => $userId]);
+        return $stmt->fetchAll();
+    }
+
+    /** Month-by-month record for one habit (up to the last 12 months with data) plus all-time totals. */
+    public function history(int $userId, int $habitId): array
+    {
+        $habit = $this->getOwnedHabit($userId, $habitId);
+
+        $stmt = $this->db->prepare(
+            'SELECT DATE_FORMAT(log_date, "%Y-%m") AS month,
+                    SUM(status = "completed") AS completed,
+                    SUM(status = "partial") AS partial,
+                    SUM(status = "missed") AS missed,
+                    SUM(status = "relapse") AS relapse,
+                    COUNT(*) AS logged
+             FROM habit_logs
+             WHERE user_id = :uid AND habit_id = :hid
+             GROUP BY month ORDER BY month DESC LIMIT 12'
+        );
+        $stmt->execute([':uid' => $userId, ':hid' => $habitId]);
+        $rows = array_reverse($stmt->fetchAll());
+
+        $today = Clock::today();
+        $months = [];
+        foreach ($rows as $r) {
+            $m = $r['month'];
+            $start = max($m . '-01', (string)$habit['start_date']);
+            $end = min(date('Y-m-t', strtotime($m . '-01')), $today);
+            $eligible = max(0, (int)floor((strtotime($end) - strtotime($start)) / 86400) + 1);
+            $done = (int)$r['completed'] + 0.5 * (int)$r['partial'];
+            $months[] = [
+                'month'    => $m,
+                'completed' => (int)$r['completed'],
+                'partial'  => (int)$r['partial'],
+                'missed'   => (int)$r['missed'],
+                'relapse'  => (int)$r['relapse'],
+                'logged'   => (int)$r['logged'],
+                'eligible' => $eligible,
+                'pct'      => $eligible > 0 ? (int)min(100, round($done / $eligible * 100)) : 0,
+            ];
+        }
+
+        $totals = ['completed' => 0, 'partial' => 0, 'missed' => 0, 'relapse' => 0, 'logged' => 0];
+        $all = $this->db->prepare(
+            'SELECT SUM(status = "completed") AS completed, SUM(status = "partial") AS partial,
+                    SUM(status = "missed") AS missed, SUM(status = "relapse") AS relapse, COUNT(*) AS logged,
+                    MIN(log_date) AS first_log
+             FROM habit_logs WHERE user_id = :uid AND habit_id = :hid'
+        );
+        $all->execute([':uid' => $userId, ':hid' => $habitId]);
+        $t = $all->fetch() ?: [];
+        foreach ($totals as $k => $_) {
+            $totals[$k] = (int)($t[$k] ?? 0);
+        }
+        $totals['first_log'] = $t['first_log'] ?? null;
+
+        return [
+            'habit'  => ['id' => (int)$habit['id'], 'name' => $habit['name'], 'start_date' => $habit['start_date']],
+            'months' => $months,
+            'totals' => $totals,
         ];
     }
 

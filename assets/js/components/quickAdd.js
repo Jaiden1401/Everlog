@@ -9,6 +9,8 @@ import { showToast, todayStr, currentMonthStr, escapeHtml } from '../utils.js';
 let qaModal = null;
 let currentQaType = 'task';
 let onSavedCallback = null;
+let currentPreset = {};
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const TYPE_META = {
     task:  { title: 'New task',  symbol: '•', submit: 'Add task' },
@@ -61,7 +63,9 @@ function context() {
     };
 }
 
-export function openQuickAdd(type = 'task') {
+/** preset (optional): for goals { goal_type, month } to pre-pick the type and a focus month. */
+export function openQuickAdd(type = 'task', preset = {}) {
+    currentPreset = preset || {};
     currentQaType = TYPE_META[type] ? type : 'task';
     const meta = TYPE_META[currentQaType];
     document.getElementById('quickAddTitle').innerHTML =
@@ -194,6 +198,8 @@ function renderQuickAddFields() {
             container.querySelector('#qaNoteExtra').classList.toggle('d-none', t !== 'thought');
         });
     } else if (currentQaType === 'goal') {
+        const startType = currentPreset.goal_type || 'annual';
+        const focusYear = currentPreset.month ? Number(currentPreset.month.slice(0, 4)) : year;
         container.innerHTML = `
             <div class="mb-3">
                 <input type="text" id="qaGoalTitle" class="form-control journal-input" placeholder="What do you want to achieve?" required maxlength="255" autocomplete="off">
@@ -201,11 +207,25 @@ function renderQuickAddFields() {
             <div class="mb-3">
                 <label class="form-label small text-muted-journal">Type</label>
                 <div class="seg-control" id="qaGoalTypeSeg">
-                    <button type="button" class="seg" data-gtype="monthly">Monthly</button>
-                    <button type="button" class="seg active" data-gtype="annual">Annual</button>
-                    <button type="button" class="seg" data-gtype="long_term">Long-term</button>
+                    <button type="button" class="seg ${startType === 'monthly' ? 'active' : ''}" data-gtype="monthly">Monthly</button>
+                    <button type="button" class="seg ${startType === 'annual' ? 'active' : ''}" data-gtype="annual">Annual</button>
+                    <button type="button" class="seg ${startType === 'long_term' ? 'active' : ''}" data-gtype="long_term">Long-term</button>
                 </div>
                 <div class="form-text small text-muted-journal" id="qaGoalHint"></div>
+            </div>
+            <div class="mb-3 d-none" id="qaGoalMonthsWrap">
+                <label class="form-label small text-muted-journal">Focus months in ${focusYear} (optional) — it also shows on those months</label>
+                <div class="month-chips" id="qaGoalMonths">
+                    ${MONTH_SHORT.map((n, i) => {
+                        const key = `${focusYear}-${String(i + 1).padStart(2, '0')}`;
+                        return `<button type="button" class="month-chip ${currentPreset.month === key ? 'active' : ''}" data-month="${key}">${n}</button>`;
+                    }).join('')}
+                </div>
+            </div>
+            <div class="mb-3">
+                <label class="form-label small text-muted-journal">Track with a habit (optional)</label>
+                <select id="qaGoalHabit" class="form-select journal-input"><option value="">No — I'll update progress myself</option></select>
+                <div class="form-text small text-muted-journal">Progress is then worked out from your daily record of that habit.</div>
             </div>
             <div class="mb-3">
                 <label class="form-label small text-muted-journal">Target date (optional)</label>
@@ -216,9 +236,24 @@ function renderQuickAddFields() {
             </div>
         `;
         const hint = container.querySelector('#qaGoalHint');
+        const monthsWrap = container.querySelector('#qaGoalMonthsWrap');
         wireSegment(container.querySelector('#qaGoalTypeSeg'), 'gtype', (t) => {
             hint.textContent = t === 'monthly' ? `For ${month}` : t === 'annual' ? `For ${year}` : 'No fixed year — can take several years';
+            monthsWrap.classList.toggle('d-none', t !== 'annual');
         });
+        container.querySelectorAll('.month-chip').forEach(chip => {
+            chip.addEventListener('click', () => chip.classList.toggle('active'));
+        });
+        apiRequest('habits.php', { params: { action: 'list' } }).then(res => {
+            const sel = container.querySelector('#qaGoalHabit');
+            if (!sel) return;
+            (res.habits || []).filter(h => h.status !== 'archived').forEach(h => {
+                const opt = document.createElement('option');
+                opt.value = h.id;
+                opt.textContent = h.name;
+                sel.appendChild(opt);
+            });
+        }).catch(() => {});
     } else if (currentQaType === 'habit') {
         container.innerHTML = `
             <div class="mb-3">
@@ -361,11 +396,15 @@ async function handleQuickAddSubmit(e) {
                 body: {
                     action: 'create',
                     goal_type: gType,
-                    target_year: gType === 'annual' ? year : null,
-                    target_month: gType === 'monthly' ? month : null,
+                    target_year: gType === 'annual' ? (currentPreset.month ? Number(currentPreset.month.slice(0, 4)) : year) : null,
+                    target_month: gType === 'monthly' ? (currentPreset.month || month) : null,
                     title: document.getElementById('qaGoalTitle').value.trim(),
                     description: document.getElementById('qaGoalDesc').value.trim(),
                     target_date: document.getElementById('qaGoalDate').value || null,
+                    habit_id: Number(document.getElementById('qaGoalHabit').value) || null,
+                    months: gType === 'annual'
+                        ? [...document.querySelectorAll('#qaGoalMonths .month-chip.active')].map(c => c.dataset.month)
+                        : [],
                 },
             });
             showToast('Goal created');

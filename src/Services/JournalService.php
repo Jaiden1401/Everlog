@@ -100,13 +100,7 @@ class JournalService
         $activeDates = array_column($actStmt->fetchAll(), 'd');
 
         // Monthly goals
-        $gStmt = $this->db->prepare(
-            'SELECT id, title, status, progress_pct, target_date FROM goals
-             WHERE user_id = :uid AND goal_type = "monthly" AND target_month = :emonth AND deleted_at IS NULL
-             ORDER BY id ASC'
-        );
-        $gStmt->execute([':uid' => $userId, ':emonth' => $month]);
-        $monthlyGoals = $gStmt->fetchAll();
+        $monthlyGoals = (new GoalService())->goalsForMonth($userId, $month);
 
         // Monthly reflection
         $rStmt = $this->db->prepare(

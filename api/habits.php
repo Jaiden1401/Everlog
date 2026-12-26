@@ -31,6 +31,15 @@ try {
     $service = $app->habits();
 
     if ($method === 'GET') {
+        $getAction = $_GET['action'] ?? '';
+        if ($getAction === 'list') {
+            $app->sendSuccess(['habits' => $service->listAll($userId)]);
+        }
+        if ($getAction === 'history') {
+            $hid = Validator::positiveInt($_GET['habit_id'] ?? null);
+            if (!$hid) $app->sendError('Valid habit_id is required.', 422);
+            $app->sendSuccess($service->history($userId, $hid));
+        }
         $month = $_GET['month'] ?? \Everlog\Core\Clock::month();
         $app->sendSuccess($service->getHabitsForMonth($userId, $month));
     }

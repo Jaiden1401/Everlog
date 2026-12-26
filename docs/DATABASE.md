@@ -38,3 +38,6 @@
 
 ## Phase 2 (migration 002)
 `day_headlines (user_id, day, entry_id)` stores which event the monthly calendar shows on a given day when several fall on it. Event date ranges use `journal_entries.end_date` (added in 001). Recurring tasks that live on the monthly list use `recurrence_rules.target = 'monthly_list'` with an optional due day in `day_of_month`; each generated month is a normal `tasks` row linked to its rule through `recurrence_rule_id`.
+
+## Phase 3 (no new migration)
+Uses columns/tables from 001: `goal_months (goal_id, month_key)` assigns a goal to months, and `goals.habit_id` + `goals.progress_mode` ('manual' | 'habit') link a goal to a habit. Habit-mode progress is never stored; `HabitProgress` recalculates it from `habit_logs` on every read, so backfilling or correcting a day updates the goal immediately. `goals.progress_pct` keeps its last manual value and is overridden in API responses while the goal is habit-linked.

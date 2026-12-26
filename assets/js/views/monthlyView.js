@@ -1,6 +1,9 @@
 import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
 import { renderTaskRow } from '../components/taskItem.js';
+import { bindRowMenu, menuButtonHtml, softDelete, openAppModal } from '../components/actions.js';
+import { openQuickAdd } from '../components/quickAdd.js';
+import { openGoalDetailModal } from './goalsView.js';
 import { addMonths, bujoSymbol, currentMonthStr, escapeHtml, formatDisplayDate, formatMonthTitle, formatRange, emptyHtml, showToast, todayStr, startLoading } from '../utils.js';
 
 export async function renderMonthlyView(container, navigate) {
@@ -106,18 +109,27 @@ export async function renderMonthlyView(container, navigate) {
                 <div class="col-12 col-lg-6">
                     <div class="journal-card">
                         <div class="journal-card-header">
-                            <h3 class="journal-card-title">Monthly Goals</h3>
-                            <button type="button" class="btn btn-sm btn-ghost-journal" id="addMonthlyGoalBtn">+ Goal</button>
+                            <h3 class="journal-card-title">Goals this month</h3>
+                            <div class="d-flex gap-1">
+                                <button type="button" class="btn btn-sm btn-ghost-journal" id="linkMonthlyGoalBtn">Link existing</button>
+                                <button type="button" class="btn btn-sm btn-ghost-journal" id="addMonthlyGoalBtn">+ New</button>
+                            </div>
                         </div>
                         ${data.goals.length > 0 ? data.goals.map(g => `
-                            <div class="mb-2">
-                                <div class="d-flex justify-content-between small mb-1">
-                                    <span>${escapeHtml(g.title)}</span>
-                                    <span class="text-muted-journal">${g.progress_pct}%</span>
+                            <div class="mb-3 month-goal" data-gid="${g.id}" style="cursor:pointer;">
+                                <div class="d-flex justify-content-between align-items-center gap-2 small mb-1">
+                                    <span class="min-w-0">${escapeHtml(g.title)}
+                                        ${g.goal_type !== 'monthly' ? `<span class="tag-pill ms-1">${g.goal_type === 'annual' ? 'Annual' : 'Long-term'}</span>` : ''}
+                                        ${g.habit_progress ? `<span class="tag-pill ms-1"><i class="bi bi-arrow-repeat me-1"></i>${escapeHtml(g.habit_progress.habit.name)}</span>` : ''}
+                                    </span>
+                                    <span class="d-flex align-items-center gap-1 flex-shrink-0">
+                                        <span class="text-muted-journal">${g.progress_pct}%</span>
+                                        ${menuButtonHtml('Goal actions')}
+                                    </span>
                                 </div>
                                 <div class="progress-journal"><div class="progress-journal-bar" style="width:${g.progress_pct}%"></div></div>
                             </div>
-                        `).join('') : emptyHtml('No monthly goals yet.')}
+                        `).join('') : emptyHtml('No goals for this month yet.')}
                     </div>
 
                     <div class="journal-card">
@@ -218,7 +230,61 @@ export async function renderMonthlyView(container, navigate) {
         });
 
         // Add Monthly Goal shortcut
-        document.getElementById('addMonthlyGoalBtn').addEventListener('click', () => navigate('goals'));
+        document.getElementById('addMonthlyGoalBtn').addEventListener('click', () => {
+            openQuickAdd('goal', { goal_type: 'monthly', month });
+        });
+
+        container.querySelectorAll('.month-goal').forEach(row => {
+            const g = data.goals.find(x => String(x.id) === row.dataset.gid);
+            row.addEventListener('click', () => openGoalDetailModal(g.id, reload));
+            bindRowMenu(row.querySelector('.row-menu-btn'), () => {
+                const items = [{ label: 'Open & update', icon: 'bi-graph-up', onClick: () => openGoalDetailModal(g.id, reload) }];
+                if ((g.months || []).includes(month)) {
+                    items.push({
+                        label: 'Remove from this month', icon: 'bi-calendar-x',
+                        onClick: async () => {
+                            try {
+                                await apiRequest('goals.php', { method: 'POST', body: { action: 'remove_month', goal_id: g.id, month } });
+                                showToast('Removed from this month');
+                                reload();
+                            } catch (err) { showToast(err.message, true); }
+                        },
+                    });
+                }
+                items.push({ label: 'Delete', icon: 'bi-trash3', danger: true, onClick: () => softDelete('goal', g.id, g.title, reload) });
+                return items;
+            });
+        });
+
+        document.getElementById('linkMonthlyGoalBtn').addEventListener('click', async () => {
+            const { modal, body } = openAppModal('Add a goal to ' + formatMonthTitle(month));
+            body.innerHTML = '<div class="small text-muted-journal">Loading…</div>';
+            modal.show();
+            try {
+                const res = await apiRequest('goals.php');
+                const here = new Set(data.goals.map(g => g.id));
+                const options = (res.goals || []).filter(g => !here.has(g.id) && g.goal_type !== 'monthly'
+                    && !['completed', 'abandoned'].includes(g.status)
+                    && (g.goal_type === 'long_term' || Number(g.target_year) === Number(month.slice(0, 4))));
+                body.innerHTML = options.length ? options.map(g => `
+                    <button type="button" class="headline-option w-100 text-start" data-gid="${g.id}">
+                        <div class="fw-semibold">${escapeHtml(g.title)}</div>
+                        <div class="small text-muted-journal">${g.goal_type === 'annual' ? 'Annual ' + g.target_year : 'Long-term'} · ${g.progress_pct}%</div>
+                    </button>`).join('') : emptyHtml('No other open annual or long-term goals to add.');
+                body.querySelectorAll('[data-gid]').forEach(btn => {
+                    btn.addEventListener('click', async () => {
+                        try {
+                            await apiRequest('goals.php', { method: 'POST', body: { action: 'add_month', goal_id: Number(btn.dataset.gid), month } });
+                            modal.hide();
+                            showToast('Added to this month');
+                            reload();
+                        } catch (err) { showToast(err.message, true); }
+                    });
+                });
+            } catch (err) {
+                body.innerHTML = `<div class="alert-journal">${escapeHtml(err.message)}</div>`;
+            }
+        });
 
         // Add Monthly Task
         document.getElementById('monthlyTaskForm').addEventListener('submit', async (e) => {

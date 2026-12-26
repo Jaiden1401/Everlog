@@ -54,3 +54,10 @@ All mutating (`POST`/`PUT`) requests require a valid session cookie and `X-CSRF-
 - **`api/future_log.php` `GET`** also returns `tasks`: open monthly-list tasks planned for months after the current one.
 - **Migrating to a month:** `tasks.php action=migrate` with `to_month=YYYY-MM` moves the entry to that month's task list (months ahead appear in the Future Log). The original is kept, marked migrated and linked.
 - **Recurring monthly-list tasks** are generated when their month is opened (up to two months ahead). Each month is its own task with its own completion; a month you delete is not recreated.
+
+### Phase 3 additions
+- `goals.php`: goals now carry `months` (focus months from `goal_months`), `habit_id`, `progress_mode` and, when linked, `habit_progress` (`pct`, `done`, `eligible`, `unit`, `from`, `to`; `trend` per month on the single-goal GET). In habit mode `progress_pct` is computed from the habit's logs and manual input is ignored.
+- `goals.php` create/update accept `habit_id` (null unlinks) and `months` (array of `YYYY-MM`; replaces the set).
+- `goals.php` actions `set_months`, `add_month`, `remove_month` (`goal_id`, `months` / `month`). `GET ?scope_month=YYYY-MM` returns monthly goals for that month plus goals assigned to it.
+- `monthly.php` `goals` is now that same month-scoped, decorated list.
+- `habits.php`: `GET ?action=list` (all live habits, for pickers); `GET ?action=history&habit_id=` (up to 12 months of completed/partial/missed/relapse/pct plus all-time totals); month GET adds `linked_goals` per habit.

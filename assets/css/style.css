@@ -1062,3 +1062,18 @@ details.edit-details > summary::-webkit-details-marker { display: none; }
 .headline-option.active { border-color: var(--accent); background: var(--accent-soft); }
 .headline-option.active .headline-check { opacity: 1; }
 .migrate-block .dash-subhead { margin-bottom: 0.5rem; }
+
+/* ---- Phase 3: goals linked to months and habits ---- */
+.month-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.month-chip {
+    border: 1px solid var(--border-subtle); background: transparent; color: var(--text-muted, inherit);
+    border-radius: 999px; padding: 0.15rem 0.6rem; font-size: 0.78rem; cursor: pointer;
+}
+.month-chip.active { background: var(--accent, #6c8cff); border-color: var(--accent, #6c8cff); color: #fff; }
+.trend-bars { display: flex; align-items: flex-end; gap: 0.4rem; height: 84px; }
+.trend-col { flex: 1 1 0; max-width: 34px; display: flex; flex-direction: column; align-items: center; height: 100%; }
+.trend-bar { flex: 1; width: 100%; display: flex; align-items: flex-end; background: var(--bg-base); border-radius: 4px; overflow: hidden; }
+.trend-fill { width: 100%; background: var(--accent, #6c8cff); border-radius: 4px 4px 0 0; }
+.trend-label { font-size: 0.65rem; margin-top: 2px; opacity: 0.7; }
+.habit-progress-panel { padding: 0.75rem; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--bg-base); }
+.goal-chip { border: 0; cursor: pointer; }

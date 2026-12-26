@@ -1,6 +1,7 @@
 import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
 import { softDelete } from '../components/actions.js';
+import { openGoalDetailModal } from './goalsView.js';
 import { addMonths, currentMonthStr, escapeHtml, formatMonthTitle, emptyHtml, showToast, todayStr, startLoading } from '../utils.js';
 
 export async function renderHabitsView(container) {
@@ -74,8 +75,11 @@ export async function renderHabitsView(container) {
                     <div>
                         <div class="fw-semibold">${escapeHtml(h.name)} <span class="tag-pill ms-1">${escapeHtml(h.habit_type)}</span> <span class="tag-pill">${escapeHtml(h.scope === 'permanent' ? 'Permanent' : 'Month')}</span></div>
                         ${h.description ? `<div class="small text-muted-journal">${escapeHtml(h.description)}</div>` : ''}
+                        ${(h.linked_goals || []).length ? `<div class="d-flex flex-wrap gap-1 mt-1">${h.linked_goals.map(g =>
+                            `<button type="button" class="tag-pill goal-chip" data-gid="${g.id}"><i class="bi bi-bullseye me-1"></i>${escapeHtml(g.title)}</button>`).join('')}</div>` : ''}
                     </div>
                     <div class="d-flex gap-1">
+                        <button type="button" class="icon-btn btn-habit-history" title="History over time"><i class="bi bi-bar-chart-line"></i></button>
                         <span class="tag-pill text-capitalize">${escapeHtml(h.status)}</span>
                         <button type="button" class="icon-btn btn-edit-habit" title="Edit / Pause / Archive"><i class="bi bi-sliders"></i></button>
                     </div>
@@ -123,11 +127,50 @@ export async function renderHabitsView(container) {
                 relBtn.addEventListener('click', () => openLogHabitModal(h, today, reload, 'relapse'));
             }
 
+            card.querySelectorAll('.goal-chip').forEach(chip => {
+                chip.addEventListener('click', () => openGoalDetailModal(Number(chip.dataset.gid), reload));
+            });
+            card.querySelector('.btn-habit-history').addEventListener('click', () => openHabitHistoryModal(h));
             card.querySelector('.btn-edit-habit').addEventListener('click', () => openEditHabitModal(h, reload));
             cardsEl.appendChild(card);
         });
     } catch (err) {
         container.innerHTML = `<div class="alert-journal">${escapeHtml(err.message)}</div>`;
+    }
+}
+
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+async function openHabitHistoryModal(habit) {
+    const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('appModal'));
+    document.getElementById('appModalTitle').textContent = `${habit.name} — over time`;
+    const body = document.getElementById('appModalBody');
+    body.innerHTML = '<div class="small text-muted-journal">Loading…</div>';
+    modal.show();
+    try {
+        const res = await apiRequest('habits.php', { params: { action: 'history', habit_id: habit.id } });
+        const t = res.totals;
+        if (!res.months.length) {
+            body.innerHTML = emptyHtml('Nothing recorded yet. Tap a day to start.');
+            return;
+        }
+        body.innerHTML = `
+            <div class="small text-muted-journal mb-3">
+                Since ${escapeHtml(t.first_log || res.habit.start_date)}: <strong>${t.completed}</strong> completed${t.partial ? `, ${t.partial} partial` : ''}${t.missed ? `, ${t.missed} missed` : ''}${t.relapse ? `, ${t.relapse} relapses` : ''}.
+            </div>
+            <div class="trend-bars mb-3">${res.months.map(m => `
+                <div class="trend-col" title="${escapeHtml(m.month)}: ${m.pct}% of days">
+                    <div class="trend-bar"><div class="trend-fill" style="height:${Math.max(2, m.pct)}%"></div></div>
+                    <div class="trend-label">${MONTH_SHORT[Number(m.month.slice(5, 7)) - 1]}</div>
+                </div>`).join('')}</div>
+            ${res.months.slice().reverse().map(m => `
+                <div class="d-flex justify-content-between small py-1 border-bottom-journal">
+                    <span>${escapeHtml(formatMonthTitle(m.month))}</span>
+                    <span class="text-muted-journal">${m.completed} done${m.partial ? ` · ${m.partial} partial` : ''}${m.relapse ? ` · ${m.relapse} relapse` : ''} · ${m.pct}%</span>
+                </div>`).join('')}
+        `;
+    } catch (err) {
+        body.innerHTML = `<div class="alert-journal">${escapeHtml(err.message)}</div>`;
     }
 }
 

@@ -39,12 +39,68 @@ class GoalService
         $sql .= ' ORDER BY FIELD(status, "in_progress", "not_started", "paused", "completed", "abandoned"), id DESC';
         $stmt = $this->db->prepare($sql);
         $stmt->execute($params);
-        return $stmt->fetchAll();
+        return $this->decorate($userId, $stmt->fetchAll(), false);
+    }
+
+    /**
+     * Goals that belong on a month page: monthly goals set for that month, plus any
+     * goal (usually an annual one) the user has assigned to it.
+     */
+    public function goalsForMonth(int $userId, string $month): array
+    {
+        if (!Validator::isValidMonth($month)) {
+            return [];
+        }
+        $stmt = $this->db->prepare(
+            'SELECT g.* FROM goals g
+             WHERE g.user_id = :uid AND g.deleted_at IS NULL
+               AND (g.target_month = :m1
+                    OR g.id IN (SELECT gm.goal_id FROM goal_months gm WHERE gm.user_id = :uid2 AND gm.month_key = :m2))
+             ORDER BY FIELD(g.status, "in_progress", "not_started", "paused", "completed", "abandoned"), g.id DESC'
+        );
+        $stmt->execute([':uid' => $userId, ':uid2' => $userId, ':m1' => $month, ':m2' => $month]);
+        return $this->decorate($userId, $stmt->fetchAll(), false);
+    }
+
+    /** Adds `months`, and for habit-linked goals the progress worked out from the habit. */
+    private function decorate(int $userId, array $goals, bool $withTrend): array
+    {
+        if (!$goals) {
+            return [];
+        }
+        $ids = array_map(static fn($g) => (int)$g['id'], $goals);
+        $in = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $this->db->prepare("SELECT goal_id, month_key FROM goal_months WHERE user_id = ? AND goal_id IN ($in) ORDER BY month_key");
+        $stmt->execute(array_merge([$userId], $ids));
+        $byGoal = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $byGoal[(int)$row['goal_id']][] = $row['month_key'];
+        }
+
+        $calc = new HabitProgress();
+        foreach ($goals as &$g) {
+            $g['months'] = $byGoal[(int)$g['id']] ?? [];
+            $g['habit_progress'] = null;
+            if (!empty($g['habit_id']) && $g['progress_mode'] === 'habit') {
+                $hp = $calc->forGoal($userId, $g, $g['months']);
+                if ($hp !== null) {
+                    if (!$withTrend) {
+                        unset($hp['trend']);
+                    }
+                    $g['habit_progress'] = $hp;
+                    if ($g['status'] !== 'completed') {
+                        $g['progress_pct'] = $hp['pct'];
+                    }
+                }
+            }
+        }
+        unset($g);
+        return $goals;
     }
 
     public function getGoalDetails(int $userId, int $goalId): array
     {
-        $goal = $this->getOwnedGoal($userId, $goalId);
+        $goal = $this->decorate($userId, [$this->getOwnedGoal($userId, $goalId)], true)[0];
 
         $mStmt = $this->db->prepare(
             'SELECT * FROM goal_milestones WHERE goal_id = :gid AND user_id = :uid AND deleted_at IS NULL ORDER BY sort_order ASC, id ASC'
@@ -77,6 +133,8 @@ class GoalService
         $targetDate = !empty($input['target_date']) && Validator::isValidDate($input['target_date']) ? $input['target_date'] : null;
         $targetTimeframe = Validator::nullableStr($input['target_timeframe'] ?? null, 100);
         $parentGoalId = Validator::positiveInt($input['parent_goal_id'] ?? null);
+        $habitId = $this->ownedHabitId($userId, $input['habit_id'] ?? null);
+        $months = $this->cleanMonths($input['months'] ?? []);
 
         if ($goalType === 'annual' && $targetYear === null) {
             $targetYear = Clock::year();
@@ -88,8 +146,8 @@ class GoalService
         $this->db->beginTransaction();
         try {
             $stmt = $this->db->prepare(
-                'INSERT INTO goals (user_id, goal_type, target_year, target_month, parent_goal_id, title, description, target_date, target_timeframe, status, progress_pct)
-                 VALUES (:uid, :gtype, :yr, :mo, :pid, :title, :desc, :tdate, :tf, "not_started", 0)'
+                'INSERT INTO goals (user_id, goal_type, target_year, target_month, parent_goal_id, title, description, target_date, target_timeframe, status, progress_pct, habit_id, progress_mode)
+                 VALUES (:uid, :gtype, :yr, :mo, :pid, :title, :desc, :tdate, :tf, "not_started", 0, :hid, :pmode)'
             );
             $stmt->execute([
                 ':uid'   => $userId,
@@ -101,10 +159,15 @@ class GoalService
                 ':desc'  => $description,
                 ':tdate' => $targetDate,
                 ':tf'    => $targetTimeframe,
+                ':hid'   => $habitId,
+                ':pmode' => $habitId ? 'habit' : 'manual',
             ]);
             $goalId = (int)$this->db->lastInsertId();
 
             $this->addUpdate($userId, $goalId, 'created', null, 'not_started', 0, 'Goal created');
+            if ($months) {
+                $this->writeMonths($userId, $goalId, $months);
+            }
             $this->db->commit();
             return $this->getGoalDetails($userId, $goalId);
         } catch (\Throwable $e) {
@@ -146,7 +209,15 @@ class GoalService
         if ($goal['goal_type'] === 'monthly' && $targetMonth === null) {
             $targetMonth = $goal['target_month'] ?: Clock::month();
         }
-        $progress = isset($input['progress_pct']) ? max(0, min(100, (int)$input['progress_pct'])) : (int)$goal['progress_pct'];
+        $habitId = $goal['habit_id'] !== null ? (int)$goal['habit_id'] : null;
+        if (array_key_exists('habit_id', $input)) {
+            $habitId = $this->ownedHabitId($userId, $input['habit_id']);
+        }
+        $mode = $habitId ? 'habit' : 'manual';
+        // In habit mode the percentage is worked out from the habit, so manual input is ignored.
+        $progress = ($mode === 'manual' && isset($input['progress_pct']))
+            ? max(0, min(100, (int)$input['progress_pct']))
+            : (int)$goal['progress_pct'];
         if ($status === 'completed') {
             $progress = 100;
         }
@@ -164,10 +235,13 @@ class GoalService
         try {
             $upd = $this->db->prepare(
                 'UPDATE goals SET title = :title, description = :desc, status = :st, progress_pct = :pct, completed_at = :cat,
-                        target_year = :tyear, target_month = :tmonth, target_date = :tdate, target_timeframe = :ttf
+                        target_year = :tyear, target_month = :tmonth, target_date = :tdate, target_timeframe = :ttf,
+                        habit_id = :hid, progress_mode = :pmode
                  WHERE id = :id AND user_id = :uid'
             );
             $upd->execute([
+                ':hid'    => $habitId,
+                ':pmode'  => $mode,
                 ':tyear'  => $targetYear,
                 ':tmonth' => $targetMonth,
                 ':tdate'  => $targetDate,
@@ -181,6 +255,12 @@ class GoalService
                 ':uid'   => $userId,
             ]);
 
+            $oldHabit = $goal['habit_id'] !== null ? (int)$goal['habit_id'] : null;
+            if ($habitId !== $oldHabit) {
+                $this->addUpdate($userId, $goalId, 'note', $goal['status'], $status, null,
+                    $habitId ? 'Linked to a habit; progress now follows it' : 'Unlinked from its habit; progress is manual again');
+            }
+
             if ($status !== $goal['status']) {
                 $this->addUpdate($userId, $goalId, 'status_change', $goal['status'], $status, $progress, $note ?: "Status changed to {$status}");
             } elseif ($progress !== (int)$goal['progress_pct'] || $note !== null) {
@@ -192,12 +272,111 @@ class GoalService
                 $this->addUpdate($userId, $goalId, 'note', $goal['status'], $status, null, 'Goal details edited (was: ' . $goal['title'] . ')');
             }
 
+            if (array_key_exists('months', $input)) {
+                $this->replaceMonths($userId, $goalId, $this->cleanMonths($input['months']));
+            }
+
             $this->db->commit();
             return $this->getGoalDetails($userId, $goalId);
         } catch (\Throwable $e) {
             $this->db->rollBack();
             throw $e;
         }
+    }
+
+    /** Replace the set of months a goal is focused on (history stays in goal_updates). */
+    public function setMonths(int $userId, int $goalId, array $months): array
+    {
+        $this->getOwnedGoal($userId, $goalId);
+        $this->db->beginTransaction();
+        try {
+            $this->replaceMonths($userId, $goalId, $this->cleanMonths($months));
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
+        return $this->getGoalDetails($userId, $goalId);
+    }
+
+    public function addMonth(int $userId, int $goalId, string $month): array
+    {
+        $goal = $this->getOwnedGoal($userId, $goalId);
+        if (!Validator::isValidMonth($month)) {
+            Response::error('Invalid month.', 422);
+        }
+        $this->db->prepare('INSERT IGNORE INTO goal_months (goal_id, month_key, user_id) VALUES (:g, :m, :u)')
+            ->execute([':g' => $goalId, ':m' => $month, ':u' => $userId]);
+        $this->addUpdate($userId, $goalId, 'note', $goal['status'], $goal['status'], null, 'Added to ' . $month);
+        return $this->getGoalDetails($userId, $goalId);
+    }
+
+    public function removeMonth(int $userId, int $goalId, string $month): array
+    {
+        $goal = $this->getOwnedGoal($userId, $goalId);
+        if (!Validator::isValidMonth($month)) {
+            Response::error('Invalid month.', 422);
+        }
+        $this->db->prepare('DELETE FROM goal_months WHERE goal_id = :g AND month_key = :m AND user_id = :u')
+            ->execute([':g' => $goalId, ':m' => $month, ':u' => $userId]);
+        $this->addUpdate($userId, $goalId, 'note', $goal['status'], $goal['status'], null, 'Removed from ' . $month);
+        return $this->getGoalDetails($userId, $goalId);
+    }
+
+    private function replaceMonths(int $userId, int $goalId, array $months): void
+    {
+        $cur = $this->db->prepare('SELECT month_key FROM goal_months WHERE goal_id = :g AND user_id = :u');
+        $cur->execute([':g' => $goalId, ':u' => $userId]);
+        $old = array_column($cur->fetchAll(), 'month_key');
+        sort($old);
+        $new = $months;
+        sort($new);
+        if ($old === $new) {
+            return;
+        }
+        $this->writeMonths($userId, $goalId, $months, true);
+        $this->addUpdate($userId, $goalId, 'note', null, null, null,
+            $months ? 'Focus months set: ' . implode(', ', $new) : 'Focus months cleared');
+    }
+
+    private function writeMonths(int $userId, int $goalId, array $months, bool $replace = false): void
+    {
+        if ($replace) {
+            $this->db->prepare('DELETE FROM goal_months WHERE goal_id = :g AND user_id = :u')
+                ->execute([':g' => $goalId, ':u' => $userId]);
+        }
+        $ins = $this->db->prepare('INSERT IGNORE INTO goal_months (goal_id, month_key, user_id) VALUES (:g, :m, :u)');
+        foreach ($months as $m) {
+            $ins->execute([':g' => $goalId, ':m' => $m, ':u' => $userId]);
+        }
+    }
+
+    private function cleanMonths($months): array
+    {
+        if (!is_array($months)) {
+            return [];
+        }
+        $out = [];
+        foreach ($months as $m) {
+            if (is_string($m) && Validator::isValidMonth($m)) {
+                $out[$m] = $m;
+            }
+        }
+        return array_values($out);
+    }
+
+    private function ownedHabitId(int $userId, $raw): ?int
+    {
+        $id = Validator::positiveInt($raw);
+        if ($id === null) {
+            return null;
+        }
+        $stmt = $this->db->prepare('SELECT id FROM habits WHERE id = :id AND user_id = :u AND deleted_at IS NULL LIMIT 1');
+        $stmt->execute([':id' => $id, ':u' => $userId]);
+        if (!$stmt->fetch()) {
+            Response::error('Habit not found.', 404);
+        }
+        return $id;
     }
 
     public function addMilestone(int $userId, int $goalId, string $title): array

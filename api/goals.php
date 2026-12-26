@@ -36,6 +36,9 @@ try {
             if (!$goalId) $app->sendError('Invalid goal id.', 422);
             $app->sendSuccess(['goal' => $service->getGoalDetails($userId, $goalId)]);
         }
+        if (!empty($_GET['scope_month'])) {
+            $app->sendSuccess(['goals' => $service->goalsForMonth($userId, (string)$_GET['scope_month'])]);
+        }
         $type = $_GET['goal_type'] ?? null;
         $year = isset($_GET['year']) && $_GET['year'] !== '' ? (int)$_GET['year'] : null;
         $month = $_GET['month'] ?? null;
@@ -73,6 +76,19 @@ try {
             $mid = Validator::positiveInt($body['milestone_id'] ?? null);
             if (!$mid) $app->sendError('Valid milestone_id is required.', 422);
             $app->sendSuccess(['goal' => $service->toggleMilestone($userId, $mid)]);
+            break;
+        case 'set_months':
+            $goalId = Validator::positiveInt($body['goal_id'] ?? null);
+            if (!$goalId) $app->sendError('Valid goal_id is required.', 422);
+            $app->sendSuccess(['goal' => $service->setMonths($userId, $goalId, (array)($body['months'] ?? []))]);
+            break;
+        case 'add_month':
+        case 'remove_month':
+            $goalId = Validator::positiveInt($body['goal_id'] ?? null);
+            if (!$goalId) $app->sendError('Valid goal_id is required.', 422);
+            $m = (string)($body['month'] ?? '');
+            $goal = $action === 'add_month' ? $service->addMonth($userId, $goalId, $m) : $service->removeMonth($userId, $goalId, $m);
+            $app->sendSuccess(['goal' => $goal]);
             break;
         default:
             $app->sendError('Unknown goal action.', 400);
