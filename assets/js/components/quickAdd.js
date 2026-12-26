@@ -213,6 +213,14 @@ function renderQuickAddFields() {
                 </div>
                 <div class="form-text small text-muted-journal" id="qaGoalHint"></div>
             </div>
+            <div class="mb-3 d-none" id="qaGoalYearWrap">
+                <label class="form-label small text-muted-journal">Year</label>
+                <input type="number" id="qaGoalYear" class="form-control journal-input" min="1900" max="2200" value="${focusYear}">
+            </div>
+            <div class="mb-3 d-none" id="qaGoalMonthWrap">
+                <label class="form-label small text-muted-journal">Month</label>
+                <input type="month" id="qaGoalMonth" class="form-control journal-input" value="${currentPreset.month || month}">
+            </div>
             <div class="mb-3 d-none" id="qaGoalMonthsWrap">
                 <label class="form-label small text-muted-journal">Focus months in ${focusYear} (optional) — it also shows on those months</label>
                 <div class="month-chips" id="qaGoalMonths">
@@ -238,8 +246,19 @@ function renderQuickAddFields() {
         const hint = container.querySelector('#qaGoalHint');
         const monthsWrap = container.querySelector('#qaGoalMonthsWrap');
         wireSegment(container.querySelector('#qaGoalTypeSeg'), 'gtype', (t) => {
-            hint.textContent = t === 'monthly' ? `For ${month}` : t === 'annual' ? `For ${year}` : 'No fixed year — can take several years';
+            hint.textContent = t === 'long_term' ? 'No fixed year — can take several years' : '';
+            container.querySelector('#qaGoalYearWrap').classList.toggle('d-none', t !== 'annual');
+            container.querySelector('#qaGoalMonthWrap').classList.toggle('d-none', t !== 'monthly');
             monthsWrap.classList.toggle('d-none', t !== 'annual');
+        });
+        // Focus-month chips follow the chosen year.
+        container.querySelector('#qaGoalYear').addEventListener('input', (ev) => {
+            const y = Number(ev.target.value);
+            if (y < 1900 || y > 2200) return;
+            container.querySelectorAll('.month-chip').forEach((chip, i) => {
+                chip.dataset.month = `${y}-${String(i + 1).padStart(2, '0')}`;
+                if (!(currentPreset.month && currentPreset.month === chip.dataset.month)) chip.classList.remove('active');
+            });
         });
         container.querySelectorAll('.month-chip').forEach(chip => {
             chip.addEventListener('click', () => chip.classList.toggle('active'));
@@ -396,8 +415,8 @@ async function handleQuickAddSubmit(e) {
                 body: {
                     action: 'create',
                     goal_type: gType,
-                    target_year: gType === 'annual' ? (currentPreset.month ? Number(currentPreset.month.slice(0, 4)) : year) : null,
-                    target_month: gType === 'monthly' ? (currentPreset.month || month) : null,
+                    target_year: gType === 'annual' ? (Number(document.getElementById('qaGoalYear').value) || year) : null,
+                    target_month: gType === 'monthly' ? (document.getElementById('qaGoalMonth').value || month) : null,
                     title: document.getElementById('qaGoalTitle').value.trim(),
                     description: document.getElementById('qaGoalDesc').value.trim(),
                     target_date: document.getElementById('qaGoalDate').value || null,

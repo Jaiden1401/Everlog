@@ -263,14 +263,16 @@ export async function renderMonthlyView(container, navigate) {
             try {
                 const res = await apiRequest('goals.php');
                 const here = new Set(data.goals.map(g => g.id));
-                const options = (res.goals || []).filter(g => !here.has(g.id) && g.goal_type !== 'monthly'
-                    && !['completed', 'abandoned'].includes(g.status)
-                    && (g.goal_type === 'long_term' || Number(g.target_year) === Number(month.slice(0, 4))));
+                const mYear = Number(month.slice(0, 4));
+                const rank = (g) => g.goal_type === 'annual' && Number(g.target_year) === mYear ? 0 : g.goal_type === 'long_term' ? 1 : g.goal_type === 'annual' ? 2 : 3;
+                const label = (g) => g.goal_type === 'annual' ? 'Annual ' + g.target_year : g.goal_type === 'monthly' ? 'Monthly ' + (g.target_month || '') : 'Long-term';
+                const options = (res.goals || []).filter(g => !here.has(g.id) && !['completed', 'abandoned'].includes(g.status))
+                    .sort((a, b) => rank(a) - rank(b));
                 body.innerHTML = options.length ? options.map(g => `
                     <button type="button" class="headline-option w-100 text-start" data-gid="${g.id}">
                         <div class="fw-semibold">${escapeHtml(g.title)}</div>
-                        <div class="small text-muted-journal">${g.goal_type === 'annual' ? 'Annual ' + g.target_year : 'Long-term'} · ${g.progress_pct}%</div>
-                    </button>`).join('') : emptyHtml('No other open annual or long-term goals to add.');
+                        <div class="small text-muted-journal">${escapeHtml(label(g))} · ${g.progress_pct}%</div>
+                    </button>`).join('') : emptyHtml('No other open goals to add.');
                 body.querySelectorAll('[data-gid]').forEach(btn => {
                     btn.addEventListener('click', async () => {
                         try {
