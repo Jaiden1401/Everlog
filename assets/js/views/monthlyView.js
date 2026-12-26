@@ -25,7 +25,6 @@ export async function renderMonthlyView(container, navigate) {
 
         const events = data.events || [];
         const headlines = data.headlines || {};
-        const activeSet = new Set(data.active_dates || []);
         const habits = habitsData.habits || [];
 
         // An event that spans several days shows on each of them.
@@ -54,7 +53,6 @@ export async function renderMonthlyView(container, navigate) {
             const dt = new Date(dStr + 'T12:00:00');
             const wd = dt.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 2);
             const dayEvents = eventsOn(dStr);
-            const hasEntries = activeSet.has(dStr);
             const isToday = dStr === today;
             const headline = dayEvents.length ? pickHeadline(dStr, dayEvents) : null;
 
@@ -76,7 +74,7 @@ export async function renderMonthlyView(container, navigate) {
                         <div class="small text-truncate">
                             ${headline
                                 ? `<span class="me-1">${headline.cancelled_at ? '⊘' : bujoSymbol(headline.entry_type)}</span><span class="${headline.cancelled_at ? 'ev-cancelled' : ''}">${escapeHtml(headline.title)}</span>${headline.end_date ? ` <span class="range-chip">${escapeHtml(formatRange(headline.entry_date, headline.end_date))}</span>` : ''}`
-                                : (hasEntries ? '<span class="text-muted-journal" title="Something is recorded on this day">·</span>' : '')}
+                                 : ''}
                         </div>
                         ${dayEvents.length > 1 ? `<button type="button" class="day-more" data-more="${dStr}" title="Choose which to show" aria-label="${dayEvents.length} entries on this day, choose which to show">+${dayEvents.length - 1}</button>` : ''}
                     </div>
