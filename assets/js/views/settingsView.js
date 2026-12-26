@@ -2,6 +2,7 @@ import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
 import { bindRowMenu, menuButtonHtml, openAppModal, softDelete } from '../components/actions.js';
 import { escapeHtml, setUserTimeZone, showToast, todayStr, startLoading } from '../utils.js';
+import { getThemePref, setThemePref } from '../theme.js';
 
 export async function renderSettingsView(container) {
     startLoading(container, 'Loading settings...');
@@ -37,6 +38,14 @@ export async function renderSettingsView(container) {
                                 <option value="amber" ${s.accent_color === 'amber' ? 'selected' : ''}>Warm Amber</option>
                                 <option value="slate" ${s.accent_color === 'slate' ? 'selected' : ''}>Muted Slate</option>
                                 <option value="rose" ${s.accent_color === 'rose' ? 'selected' : ''}>Dusty Rose</option>
+                            </select>
+                        </div>
+                        <div class="col-12 col-sm-6">
+                            <label class="form-label small text-muted-journal">Appearance (this device)</label>
+                            <select id="setTheme" class="form-select journal-input">
+                                <option value="dark" ${getThemePref() === 'dark' ? 'selected' : ''}>Dark</option>
+                                <option value="paper" ${getThemePref() === 'paper' ? 'selected' : ''}>Paper (light, dotted page)</option>
+                                <option value="auto" ${getThemePref() === 'auto' ? 'selected' : ''}>Match my device</option>
                             </select>
                         </div>
                         <div class="col-12 col-sm-6">
@@ -124,6 +133,8 @@ export async function renderSettingsView(container) {
                 </form>
             </div>
         `;
+
+        document.getElementById('setTheme').addEventListener('change', (e) => setThemePref(e.target.value));
 
         document.getElementById('settingsForm').addEventListener('submit', async (e) => {
             e.preventDefault();

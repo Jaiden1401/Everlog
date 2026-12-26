@@ -1,6 +1,7 @@
 import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
 import { renderTaskRow } from '../components/taskItem.js';
+import { setInboxBadge } from '../components/navigation.js';
 import {
     escapeHtml, formatDisplayDate, formatMonthTitle, formatRange, getGreeting,
     startLoading, showToast, todayStr,
@@ -98,6 +99,21 @@ export async function renderDashboardView(container, navigate) {
                </blockquote>`
             : `<div class="dash-empty">Thoughts you capture will resurface here.</div>`;
 
+        const inboxCount = Number(data.inbox_count || 0);
+        setInboxBadge(inboxCount);
+        const inboxBody = inboxCount
+            ? `<div class="small">${inboxCount} thought${inboxCount === 1 ? '' : 's'} waiting to be filed.</div>`
+            : '';
+
+        const otd = data.on_this_day || [];
+        const otdBody = otd.map(day => `
+            <div class="otd-year">${day.years_ago} year${day.years_ago === 1 ? '' : 's'} ago · ${escapeHtml(formatDisplayDate(day.date))}</div>
+            <ul class="dash-list">
+                ${day.entries.map(e => `<li><span class="bujo-sym">${e.entry_type === 'event' ? '○' : '–'}</span><span class="flex-grow-1">${escapeHtml(e.title)}</span></li>`).join('')}
+                ${day.tasks.map(t => `<li><span class="bujo-sym">×</span><span class="flex-grow-1">${escapeHtml(t.title)}</span></li>`).join('')}
+                ${day.thoughts.map(t => `<li><span class="bujo-sym">💡</span><span class="flex-grow-1">${escapeHtml(t.title || t.content)}</span></li>`).join('')}
+            </ul>`).join('');
+
         container.innerHTML = `
             <div class="dash">
                 <div class="dash-hero">
@@ -130,7 +146,9 @@ export async function renderDashboardView(container, navigate) {
                         ${section('month', `${formatMonthTitle(data.month)}`, monthBody, { link: 'monthly', linkLabel: 'Open', collapsed: collapsed.has('month') })}
                         ${section('events', 'Coming up', eventsBody, { link: 'future', linkLabel: 'Future log', collapsed: collapsed.has('events') })}
                         ${section('goals', 'Goals', goalsBody, { link: 'goals', linkLabel: 'All goals', collapsed: collapsed.has('goals') })}
+                        ${inboxCount ? section('inbox', 'Inbox', inboxBody, { link: 'inbox', linkLabel: 'File them', collapsed: false, count: inboxCount }) : ''}
                         ${section('thought', 'A thought to remember', thoughtBody, { link: 'thoughts', linkLabel: 'Thoughts', collapsed: collapsed.has('thought') })}
+                        ${otd.length ? section('otd', 'On this day', otdBody, { collapsed: collapsed.has('otd') }) : ''}
                     </div>
                 </div>
             </div>

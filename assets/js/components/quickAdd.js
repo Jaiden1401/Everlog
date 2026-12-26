@@ -406,7 +406,7 @@ async function handleQuickAddSubmit(e) {
                         tags: document.getElementById('qaNoteTags').value.split(',').map(s => s.trim()).filter(Boolean),
                     },
                 });
-                showToast('Thought captured');
+                showToast('Captured to your Inbox');
             }
         } else if (currentQaType === 'goal') {
             const gType = segValue('qaGoalTypeSeg', 'gtype') || 'annual';

@@ -56,6 +56,8 @@ try {
     $upcomingEvents = $app->getUpcomingEvents($userId, $date, $month);
     $thoughts = $app->thoughts()->listThoughts($userId, null, null, false);
     $featuredThought = $thoughts[0] ?? null;
+    $inboxCount = $app->thoughts()->inboxCount($userId);
+    $onThisDay = $app->search()->onThisDay($userId, $date, 5);
 
     $app->sendSuccess([
         'date'             => $date,
@@ -72,6 +74,8 @@ try {
         'goals'            => $selectedGoals,
         'upcoming_events'  => $upcomingEvents,
         'featured_thought' => $featuredThought,
+        'inbox_count'      => $inboxCount,
+        'on_this_day'      => $onThisDay,
     ]);
 } catch (\Throwable $e) {
     $app->logError('Dashboard endpoint error: ' . $e->getMessage(), [

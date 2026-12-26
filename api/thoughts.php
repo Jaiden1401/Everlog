@@ -31,6 +31,9 @@ try {
     $service = $app->thoughts();
 
     if ($method === 'GET') {
+        if (!empty($_GET['inbox'])) {
+            $app->sendSuccess(['thoughts' => $service->listInbox($userId), 'inbox_count' => $service->inboxCount($userId)]);
+        }
         $q = $_GET['q'] ?? null;
         $tag = $_GET['tag'] ?? null;
         $pinnedOnly = !empty($_GET['pinned']);
@@ -61,6 +64,11 @@ try {
             $id = Validator::positiveInt($body['id'] ?? null);
             if (!$id) $app->sendError('Valid thought id is required.', 422);
             $app->sendSuccess(['thought' => $service->togglePin($userId, $id)]);
+            break;
+        case 'process':
+            $id = Validator::positiveInt($body['id'] ?? null);
+            if (!$id) $app->sendError('Valid thought id is required.', 422);
+            $app->sendSuccess(['thought' => $service->setProcessed($userId, $id, !isset($body['processed']) || !empty($body['processed']))]);
             break;
         case 'delete':
             $id = Validator::positiveInt($body['id'] ?? null);

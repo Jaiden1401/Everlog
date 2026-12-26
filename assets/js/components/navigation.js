@@ -48,3 +48,11 @@ export function setActiveNav(view, title, subtitle = 'Everlog') {
         btn.classList.toggle('active', btn.dataset.view === view);
     });
 }
+
+/** Shows how many thoughts are waiting in the Inbox (hidden when zero). */
+export function setInboxBadge(count) {
+    const el = document.getElementById('inboxBadge');
+    if (!el) return;
+    el.textContent = String(count);
+    el.classList.toggle('d-none', !count);
+}

@@ -297,6 +297,7 @@ CREATE TABLE IF NOT EXISTS `thoughts` (
   `content` TEXT NOT NULL,
   `category` VARCHAR(100) NULL DEFAULT NULL,
   `is_pinned` TINYINT(1) NOT NULL DEFAULT 0,
+  `processed_at` DATETIME NULL DEFAULT NULL,
   `deleted_at` DATETIME NULL DEFAULT NULL,
   `captured_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -389,3 +390,5 @@ CREATE TABLE IF NOT EXISTS `day_headlines` (
 
 INSERT IGNORE INTO `schema_migrations` (`name`) VALUES ('001_phase1_foundations.sql');
 INSERT IGNORE INTO `schema_migrations` (`name`) VALUES ('002_phase2_calendar_ranges.sql');
+
+INSERT IGNORE INTO `schema_migrations` (`name`) VALUES ('003_phase4_inbox.sql');

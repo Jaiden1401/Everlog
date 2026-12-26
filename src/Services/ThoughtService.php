@@ -70,6 +70,35 @@ class ThoughtService
         return $thoughts;
     }
 
+    /** Thoughts still waiting to be filed (newest first). */
+    public function listInbox(int $userId): array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT id FROM thoughts WHERE user_id = :uid AND deleted_at IS NULL AND processed_at IS NULL
+             ORDER BY captured_at DESC, id DESC'
+        );
+        $stmt->execute([':uid' => $userId]);
+        return array_map(fn($r) => $this->getOwnedThought($userId, (int)$r['id']), $stmt->fetchAll());
+    }
+
+    public function inboxCount(int $userId): int
+    {
+        $stmt = $this->db->prepare(
+            'SELECT COUNT(*) FROM thoughts WHERE user_id = :uid AND deleted_at IS NULL AND processed_at IS NULL'
+        );
+        $stmt->execute([':uid' => $userId]);
+        return (int)$stmt->fetchColumn();
+    }
+
+    /** Mark a thought as filed (or put it back in the Inbox). */
+    public function setProcessed(int $userId, int $thoughtId, bool $processed): array
+    {
+        $this->getOwnedThought($userId, $thoughtId);
+        $upd = $this->db->prepare('UPDATE thoughts SET processed_at = :p WHERE id = :id AND user_id = :uid');
+        $upd->execute([':p' => $processed ? Clock::utcNow() : null, ':id' => $thoughtId, ':uid' => $userId]);
+        return $this->getOwnedThought($userId, $thoughtId);
+    }
+
     public function listTags(int $userId): array
     {
         $stmt = $this->db->prepare('SELECT id, name FROM tags WHERE user_id = :uid ORDER BY name ASC');

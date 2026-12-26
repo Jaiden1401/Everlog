@@ -35,6 +35,8 @@
     use Everlog\Services\GoalService;
     use Everlog\Services\HabitService;
     use Everlog\Services\JournalService;
+    use Everlog\Services\ProgressService;
+    use Everlog\Services\SearchService;
     use Everlog\Services\SettingsService;
     use Everlog\Services\TaskService;
     use Everlog\Services\ThoughtService;
@@ -385,6 +387,14 @@
 
         public function journal() {
             return new JournalService();
+        }
+
+        public function search() {
+            return new SearchService();
+        }
+
+        public function progress() {
+            return new ProgressService();
         }
 
         public function settings() {

@@ -7,6 +7,13 @@ let activeTag = '';
 let pinnedOnly = false;
 let refocusSearch = false;
 
+/** Lets global search open Thoughts pre-filtered. */
+export function setThoughtsQuery(q) {
+    searchQuery = q || '';
+    activeTag = '';
+    pinnedOnly = false;
+}
+
 export async function renderThoughtsView(container) {
     startLoading(container, 'Loading thoughts...');
 

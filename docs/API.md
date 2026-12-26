@@ -61,3 +61,8 @@ All mutating (`POST`/`PUT`) requests require a valid session cookie and `X-CSRF-
 - `goals.php` actions `set_months`, `add_month`, `remove_month` (`goal_id`, `months` / `month`). `GET ?scope_month=YYYY-MM` returns monthly goals for that month plus goals assigned to it.
 - `monthly.php` `goals` is now that same month-scoped, decorated list.
 - `habits.php`: `GET ?action=list` (all live habits, for pickers); `GET ?action=history&habit_id=` (up to 12 months of completed/partial/missed/relapse/pct plus all-time totals); month GET adds `linked_goals` per habit.
+
+### Phase 4 additions
+- `search.php?q=` searches tasks, events/notes, thoughts, goals and habits (min 2 characters). `#tag` matches `#hashtags` written in any text plus thought tags. `search.php?action=on_this_day` returns past years' entries, completed tasks and thoughts for today's date.
+- `progress.php` (GET): 12-month habit series, goal counts / active goals with progress history / completed goals, and monthly activity totals.
+- `thoughts.php?inbox=1` lists unfiled thoughts; action `process` (`id`, `processed`) files or un-files one. `dashboard.php` adds `inbox_count` and `on_this_day`.

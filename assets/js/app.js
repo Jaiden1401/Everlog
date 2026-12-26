@@ -2,6 +2,11 @@ import { apiRequest, setCsrfToken } from './api.js';
 import { appState } from './state.js';
 import { initNavigation, setActiveNav } from './components/navigation.js';
 import { initQuickAdd } from './components/quickAdd.js';
+import { initSearch } from './components/search.js';
+import { initTags } from './components/tags.js';
+import { applyTheme } from './theme.js';
+import { renderInboxView } from './views/inboxView.js';
+import { renderProgressView } from './views/progressView.js';
 import { renderDashboardView } from './views/dashboardView.js';
 import { renderDailyView } from './views/dailyView.js';
 import { renderMonthlyView } from './views/monthlyView.js';
@@ -24,6 +29,8 @@ const VIEW_TITLES = {
     goals: 'Goals',
     habits: 'Habits',
     thoughts: 'Quick Thoughts',
+    inbox: 'Inbox',
+    progress: 'Progress',
     archive: 'Journal Archive',
     trash: 'Trash',
     settings: 'Settings',
@@ -32,7 +39,10 @@ const VIEW_TITLES = {
 document.addEventListener('DOMContentLoaded', async () => {
     setupAuthUi();
     initNavigation(navigate);
+    applyTheme();
     initQuickAdd(() => refreshView());
+    initSearch(navigate);
+    initTags([document.getElementById('viewContainer'), document.getElementById('appModalBody')]);
     registerServiceWorker();
 
     window.addEventListener('everlog:unauthorized', () => {
@@ -187,6 +197,12 @@ function renderView(view) {
             break;
         case 'thoughts':
             renderThoughtsView(container);
+            break;
+        case 'inbox':
+            renderInboxView(container);
+            break;
+        case 'progress':
+            renderProgressView(container);
             break;
         case 'archive':
             renderArchiveView(container, navigate);

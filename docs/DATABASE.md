@@ -41,3 +41,6 @@
 
 ## Phase 3 (no new migration)
 Uses columns/tables from 001: `goal_months (goal_id, month_key)` assigns a goal to months, and `goals.habit_id` + `goals.progress_mode` ('manual' | 'habit') link a goal to a habit. Habit-mode progress is never stored; `HabitProgress` recalculates it from `habit_logs` on every read, so backfilling or correcting a day updates the goal immediately. `goals.progress_pct` keeps its last manual value and is overridden in API responses while the goal is habit-linked.
+
+## Phase 4 (migration 003)
+`thoughts.processed_at` is NULL while a thought sits in the Inbox. Existing thoughts are marked processed by the migration. Hashtags are not stored: they are parsed from text at search time. The paper/dark appearance is a per-device setting kept in the browser, not the database.
