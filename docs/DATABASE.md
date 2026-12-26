@@ -47,3 +47,6 @@ Uses columns/tables from 001: `goal_months (goal_id, month_key)` assigns a goal 
 
 ## Migration 004 (habit icons)
 `habits.icon` holds an emoji or a line-icon name (`bi-moon-stars`); `habits.color` a hex colour. Both are optional; a habit without them shows a coloured initial.
+
+## Migration 005 (cancel)
+`task_occurrences.status` gains `cancelled`; `journal_entries.cancelled_at` marks a cancelled event or note.

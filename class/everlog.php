@@ -415,7 +415,7 @@
 
         public function getUpcomingEvents($userId, $date, $month) {
             $stmt = $this->conn->prepare(
-                'SELECT id, entry_date, end_date, entry_month, title, scope
+                'SELECT id, entry_date, end_date, entry_month, title, scope, cancelled_at
                  FROM journal_entries
                  WHERE user_id = :uid AND deleted_at IS NULL AND entry_type = "event" AND (COALESCE(end_date, entry_date) >= :today OR (entry_date IS NULL AND entry_month >= :mo))
                  ORDER BY COALESCE(entry_date, CONCAT(entry_month, "-01")) ASC

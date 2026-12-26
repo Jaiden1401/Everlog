@@ -1,11 +1,12 @@
 import { apiRequest } from '../api.js';
-import { bindRowMenu, menuButtonHtml, softDelete } from './actions.js';
+import { bindRowMenu, menuButtonHtml, softDelete, cancelTask } from './actions.js';
 import { bujoSymbol, escapeHtml, formatShortDate, priorityBadge, showToast, addDays, addMonths, todayStr } from '../utils.js';
 
 export function renderTaskRow(task, { onRefresh, showOrigin = true } = {}) {
     const status = task.occurrence_status || task.status || 'open';
     const isDone = status === 'completed';
     const isMigrated = status === 'migrated';
+    const isCancelled = status === 'cancelled';
     const sym = bujoSymbol('task', status);
 
     const row = document.createElement('div');
@@ -26,9 +27,12 @@ export function renderTaskRow(task, { onRefresh, showOrigin = true } = {}) {
     if (isMigrated) {
         metaParts.push(`<span class="tag-pill">Migrated</span>`);
     }
+    if (isCancelled) {
+        metaParts.push(`<span class="tag-pill">Cancelled</span>`);
+    }
 
     row.innerHTML = `
-        <button type="button" class="bujo-bullet-btn ${status}" title="${isMigrated ? 'Migrated task' : (isDone ? 'Reopen task' : 'Complete task')}">
+        <button type="button" class="bujo-bullet-btn ${status}" title="${isMigrated ? 'Migrated task' : (isCancelled ? 'Cancelled: tap to reinstate' : (isDone ? 'Reopen task' : 'Complete task'))}">
             <span class="bujo-sym">${sym}</span>
         </button>
         <div class="bujo-text">
@@ -48,6 +52,10 @@ export function renderTaskRow(task, { onRefresh, showOrigin = true } = {}) {
     bulletBtn.addEventListener('click', async () => {
         if (isMigrated) {
             openTaskHistoryModal(taskId, onRefresh);
+            return;
+        }
+        if (isCancelled) {
+            cancelTask(task.occurrence_id, task.title, false, onRefresh);
             return;
         }
         if (bulletBtn.dataset.busy) return;
@@ -91,6 +99,8 @@ export function renderTaskRow(task, { onRefresh, showOrigin = true } = {}) {
 
     bindRowMenu(row.querySelector('.row-menu-btn'), () => [
         { label: 'Edit / details', icon: 'bi-pencil', onClick: () => openTaskHistoryModal(taskId, onRefresh) },
+        status === 'open' && { label: 'Cancel task', icon: 'bi-slash-circle', onClick: () => cancelTask(task.occurrence_id, task.title, true, onRefresh) },
+        isCancelled && { label: 'Reinstate', icon: 'bi-arrow-counterclockwise', onClick: () => cancelTask(task.occurrence_id, task.title, false, onRefresh) },
         status === 'open' && { label: 'Migrate…', icon: 'bi-arrow-right-short', onClick: () => openMigrateModal(task.occurrence_id, migrateContext(task), onRefresh) },
         { label: 'History', icon: 'bi-clock-history', onClick: () => openTaskHistoryModal(taskId, onRefresh) },
         { label: 'Delete', icon: 'bi-trash3', danger: true, onClick: () => softDelete('task', taskId, task.title, onRefresh) },

@@ -189,7 +189,8 @@ class TaskService
         }
 
         $taskId = (int)$occ['task_id'];
-        $newStatus = $occ['status'] === 'completed' ? 'open' : 'completed';
+        // Tapping a cancelled task's bullet brings it back; otherwise toggle done.
+        $newStatus = in_array($occ['status'], ['completed', 'cancelled'], true) ? 'open' : 'completed';
         $completedAt = $newStatus === 'completed' ? Clock::utcNow() : null;
 
         $this->db->beginTransaction();
@@ -217,6 +218,43 @@ class TaskService
 
             $this->db->commit();
             return ['status' => $newStatus, 'completed_at' => $completedAt];
+        } catch (\Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
+    }
+
+    /**
+     * Cancel a task (no longer needed, but kept and struck through) or reinstate it.
+     * Every live copy of the task follows, so it disappears from "open" lists everywhere.
+     */
+    public function setCancelled(int $userId, int $occurrenceId, bool $cancel): array
+    {
+        $occ = $this->getOwnedOccurrence($userId, $occurrenceId);
+        if ($occ['status'] === 'migrated') {
+            Response::error('This entry was migrated. Cancel the active copy instead.', 422);
+        }
+        $taskId = (int)$occ['task_id'];
+        if ($cancel && $occ['status'] === 'completed') {
+            Response::error('A completed task cannot be cancelled. Reopen it first.', 422);
+        }
+
+        $this->db->beginTransaction();
+        try {
+            $uTask = $this->db->prepare('UPDATE tasks SET status = :st, completed_at = NULL WHERE id = :tid AND user_id = :uid');
+            $uTask->execute([':st' => $cancel ? 'cancelled' : 'open', ':tid' => $taskId, ':uid' => $userId]);
+
+            $uOcc = $this->db->prepare(
+                'UPDATE task_occurrences SET status = :to, completed_at = NULL
+                 WHERE task_id = :tid AND user_id = :uid AND status = :from'
+            );
+            $uOcc->execute([':to' => $cancel ? 'cancelled' : 'open', ':from' => $cancel ? 'open' : 'cancelled', ':tid' => $taskId, ':uid' => $userId]);
+
+            $this->addHistory($userId, $taskId, 'edited', $occ['occurrence_date'], null, $occ['occurrence_type'], null,
+                $cancel ? 'Cancelled' : 'Reinstated');
+
+            $this->db->commit();
+            return ['status' => $cancel ? 'cancelled' : 'open'];
         } catch (\Throwable $e) {
             $this->db->rollBack();
             throw $e;

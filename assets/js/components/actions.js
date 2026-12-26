@@ -44,6 +44,46 @@ export async function softDelete(type, id, label, onChange) {
     return true;
 }
 
+/** Cancel (or reinstate) a task. Cancelled tasks stay in the journal, struck through. */
+export async function cancelTask(occurrenceId, title, cancel, onChange) {
+    try {
+        await apiRequest('tasks.php', { method: 'POST', body: { action: cancel ? 'cancel' : 'reinstate', occurrence_id: occurrenceId } });
+    } catch (err) {
+        showToast(err.message, true);
+        return false;
+    }
+    if (onChange) onChange();
+    if (cancel) {
+        showToast(`Cancelled “${shorten(title)}”`, false, {
+            actionLabel: 'Undo', duration: 6000,
+            onAction: () => cancelTask(occurrenceId, title, false, onChange),
+        });
+    } else {
+        showToast('Reinstated');
+    }
+    return true;
+}
+
+/** Cancel (or reinstate) an event or note. */
+export async function cancelEntry(entryId, title, cancel, onChange) {
+    try {
+        await apiRequest('daily.php', { method: 'POST', body: { action: cancel ? 'cancel_entry' : 'reinstate_entry', id: entryId } });
+    } catch (err) {
+        showToast(err.message, true);
+        return false;
+    }
+    if (onChange) onChange();
+    if (cancel) {
+        showToast(`Cancelled “${shorten(title)}”`, false, {
+            actionLabel: 'Undo', duration: 6000,
+            onAction: () => cancelEntry(entryId, title, false, onChange),
+        });
+    } else {
+        showToast('Reinstated');
+    }
+    return true;
+}
+
 export function menuButtonHtml(title = 'More actions') {
     return `<button type="button" class="icon-btn row-menu-btn" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}" aria-haspopup="menu"><i class="bi bi-three-dots-vertical"></i></button>`;
 }

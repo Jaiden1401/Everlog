@@ -95,7 +95,7 @@ CREATE TABLE IF NOT EXISTS `task_occurrences` (
   `occurrence_type` ENUM('daily', 'monthly') NOT NULL DEFAULT 'daily',
   `occurrence_date` DATE NULL DEFAULT NULL,
   `occurrence_month` CHAR(7) NULL DEFAULT NULL,
-  `status` ENUM('open', 'completed', 'migrated') NOT NULL DEFAULT 'open',
+  `status` ENUM('open', 'completed', 'migrated', 'cancelled') NOT NULL DEFAULT 'open',
   `migrated_to_occurrence_id` INT UNSIGNED NULL DEFAULT NULL,
   `completed_at` DATETIME NULL DEFAULT NULL,
   `sort_order` INT NOT NULL DEFAULT 0,
@@ -146,6 +146,7 @@ CREATE TABLE IF NOT EXISTS `journal_entries` (
   `title` VARCHAR(500) NOT NULL,
   `content` TEXT NULL,
   `is_significant` TINYINT(1) NOT NULL DEFAULT 0,
+  `cancelled_at` DATETIME NULL DEFAULT NULL,
   `deleted_at` DATETIME NULL DEFAULT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -395,3 +396,4 @@ INSERT IGNORE INTO `schema_migrations` (`name`) VALUES ('002_phase2_calendar_ran
 
 INSERT IGNORE INTO `schema_migrations` (`name`) VALUES ('003_phase4_inbox.sql');
 INSERT IGNORE INTO `schema_migrations` (`name`) VALUES ('004_habit_icons.sql');
+INSERT IGNORE INTO `schema_migrations` (`name`) VALUES ('005_cancel.sql');

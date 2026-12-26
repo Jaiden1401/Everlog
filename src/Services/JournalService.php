@@ -28,7 +28,7 @@ class JournalService
         $tasks = $taskService->getDailyOccurrences($userId, $date);
 
         $stmt = $this->db->prepare(
-            'SELECT id, entry_type, scope, entry_date, end_date, entry_month, title, content, is_significant, created_at
+            'SELECT id, entry_type, scope, entry_date, end_date, entry_month, title, content, is_significant, cancelled_at, created_at
              FROM journal_entries
              WHERE user_id = :uid AND deleted_at IS NULL
                AND (entry_date = :edate1 OR (entry_date < :edate2 AND end_date IS NOT NULL AND end_date >= :edate3))
@@ -63,7 +63,7 @@ class JournalService
 
         // Events & significant notes for this month (from daily, monthly, and future_log!)
         $eStmt = $this->db->prepare(
-            'SELECT id, entry_type, scope, entry_date, end_date, entry_month, title, content, is_significant, created_at
+            'SELECT id, entry_type, scope, entry_date, end_date, entry_month, title, content, is_significant, cancelled_at, created_at
              FROM journal_entries
              WHERE user_id = :uid AND deleted_at IS NULL
                AND (scope IN ("monthly", "future_log") OR is_significant = 1)
@@ -124,7 +124,7 @@ class JournalService
     public function getFutureLog(int $userId, int $year): array
     {
         $stmt = $this->db->prepare(
-            'SELECT id, entry_type, scope, entry_date, end_date, entry_month, title, content, is_significant, created_at
+            'SELECT id, entry_type, scope, entry_date, end_date, entry_month, title, content, is_significant, cancelled_at, created_at
              FROM journal_entries
              WHERE user_id = :uid AND scope = "future_log" AND deleted_at IS NULL
                AND (
@@ -270,6 +270,22 @@ class JournalService
         );
         $stmt->execute([':uid' => $userId, ':d' => $date, ':eid' => $entryId]);
         return ['date' => $date, 'entry_id' => $entryId];
+    }
+
+    /** Mark an event or note cancelled (struck through, kept) or reinstate it. */
+    public function setEntryCancelled(int $userId, int $entryId, bool $cancel): array
+    {
+        $stmt = $this->db->prepare(
+            'UPDATE journal_entries SET cancelled_at = :c WHERE id = :id AND user_id = :uid AND deleted_at IS NULL'
+        );
+        $stmt->execute([':c' => $cancel ? Clock::utcNow() : null, ':id' => $entryId, ':uid' => $userId]);
+        $chk = $this->db->prepare('SELECT id, cancelled_at FROM journal_entries WHERE id = :id AND user_id = :uid AND deleted_at IS NULL');
+        $chk->execute([':id' => $entryId, ':uid' => $userId]);
+        $row = $chk->fetch();
+        if (!$row) {
+            Response::error('Journal entry not found.', 404);
+        }
+        return $row;
     }
 
     public function deleteEntry(int $userId, int $entryId): void

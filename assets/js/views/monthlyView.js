@@ -37,7 +37,8 @@ export async function renderMonthlyView(container, navigate) {
             const chosen = evs.find(ev => Number(ev.id) === Number(headlines[dStr]));
             if (chosen) return chosen;
             return [...evs].sort((a, b) =>
-                (a.entry_type === 'event' ? 0 : 1) - (b.entry_type === 'event' ? 0 : 1)
+                (a.cancelled_at ? 1 : 0) - (b.cancelled_at ? 1 : 0)
+                || (a.entry_type === 'event' ? 0 : 1) - (b.entry_type === 'event' ? 0 : 1)
                 || (a.entry_date === dStr ? 0 : 1) - (b.entry_date === dStr ? 0 : 1)
                 || a.id - b.id)[0];
         };
@@ -74,7 +75,7 @@ export async function renderMonthlyView(container, navigate) {
                     <div class="d-flex align-items-center gap-1 min-w-0">
                         <div class="small text-truncate">
                             ${headline
-                                ? `<span class="me-1">${bujoSymbol(headline.entry_type)}</span>${escapeHtml(headline.title)}${headline.end_date ? ` <span class="range-chip">${escapeHtml(formatRange(headline.entry_date, headline.end_date))}</span>` : ''}`
+                                ? `<span class="me-1">${headline.cancelled_at ? '⊘' : bujoSymbol(headline.entry_type)}</span><span class="${headline.cancelled_at ? 'ev-cancelled' : ''}">${escapeHtml(headline.title)}</span>${headline.end_date ? ` <span class="range-chip">${escapeHtml(formatRange(headline.entry_date, headline.end_date))}</span>` : ''}`
                                 : (hasEntries ? '<span class="text-muted-journal" title="Something is recorded on this day">·</span>' : '')}
                         </div>
                         ${dayEvents.length > 1 ? `<button type="button" class="day-more" data-more="${dStr}" title="Choose which to show" aria-label="${dayEvents.length} entries on this day, choose which to show">+${dayEvents.length - 1}</button>` : ''}
@@ -410,7 +411,7 @@ function openHeadlinePicker(dStr, evs, current, onDone) {
                 <button type="button" class="headline-option ${Number(ev.id) === Number(current.id) ? 'active' : ''}" data-id="${ev.id}">
                     <span class="bujo-sym">${bujoSymbol(ev.entry_type)}</span>
                     <span class="flex-grow-1 text-start">
-                        <span class="d-block">${escapeHtml(ev.title)}</span>
+                        <span class="d-block ${ev.cancelled_at ? 'ev-cancelled' : ''}">${escapeHtml(ev.title)}${ev.cancelled_at ? ' · cancelled' : ''}</span>
                         ${ev.end_date ? `<span class="d-block small text-muted-journal">${escapeHtml(formatRange(ev.entry_date, ev.end_date))}</span>` : ''}
                     </span>
                     <i class="bi bi-check2 headline-check"></i>

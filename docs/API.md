@@ -72,3 +72,7 @@ All mutating (`POST`/`PUT`) requests require a valid session cookie and `X-CSRF-
 
 ### Open tasks
 - `tasks.php?action=open` returns every open task (daily and monthly occurrences, a monthly task with an open booked day appears once, as that day) plus `overdue_count`. `dashboard.php` also returns `overdue_count`.
+
+### Cancelling
+- `tasks.php` actions `cancel` / `reinstate` (`occurrence_id`): the task keeps its history, shows struck through, and drops out of open/overdue lists. Occurrence status gains `cancelled`.
+- `daily.php` actions `cancel_entry` / `reinstate_entry` (`id`) for events and notes; entries carry `cancelled_at`.

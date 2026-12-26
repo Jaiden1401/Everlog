@@ -1,7 +1,7 @@
 import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
 import { renderTaskRow } from '../components/taskItem.js';
-import { bindRowMenu, menuButtonHtml, softDelete } from '../components/actions.js';
+import { bindRowMenu, menuButtonHtml, softDelete, cancelEntry } from '../components/actions.js';
 import { openEntryEditor } from '../components/entryEditor.js';
 import { segHtml, wireSeg, dateNavHtml } from '../components/composer.js';
 import { addDays, bujoSymbol, escapeHtml, formatDisplayDate, formatRange, emptyHtml, showToast, todayStr, startLoading } from '../utils.js';
@@ -164,11 +164,12 @@ export async function renderDailyView(container) {
             entriesEl.innerHTML = '';
             data.entries.forEach(ev => {
                 const row = document.createElement('div');
+                const cancelled = !!ev.cancelled_at;
                 row.className = 'bujo-row';
                 row.innerHTML = `
-                    <span class="bujo-bullet-btn"><span class="bujo-sym">${bujoSymbol(ev.entry_type)}</span></span>
+                    <span class="bujo-bullet-btn ${cancelled ? 'cancelled' : ''}"><span class="bujo-sym">${cancelled ? '⊘' : bujoSymbol(ev.entry_type)}</span></span>
                     <div class="bujo-text">
-                        <div class="bujo-title">${escapeHtml(ev.title)}</div>
+                        <div class="bujo-title ${cancelled ? 'cancelled' : ''}">${escapeHtml(ev.title)}${cancelled ? ' <span class="tag-pill ms-1">Cancelled</span>' : ''}</div>
                         ${ev.end_date ? `<div class="bujo-meta"><span class="tag-pill"><i class="bi bi-calendar-range"></i> ${escapeHtml(formatRange(ev.entry_date, ev.end_date))}</span><span>Day ${dayNumber(ev.entry_date, date)} of ${dayNumber(ev.entry_date, ev.end_date)}</span></div>` : ''}
                         ${ev.content ? `<div class="small text-muted-journal">${escapeHtml(ev.content)}</div>` : ''}
                     </div>
@@ -176,6 +177,9 @@ export async function renderDailyView(container) {
                 `;
                 bindRowMenu(row.querySelector('.row-menu-btn'), () => [
                     { label: 'Edit', icon: 'bi-pencil', onClick: () => openEntryEditor(ev, 'daily.php', reload) },
+                    cancelled
+                        ? { label: 'Reinstate', icon: 'bi-arrow-counterclockwise', onClick: () => cancelEntry(ev.id, ev.title, false, reload) }
+                        : { label: ev.entry_type === 'event' ? 'Cancel event' : 'Cancel note', icon: 'bi-slash-circle', onClick: () => cancelEntry(ev.id, ev.title, true, reload) },
                     { label: 'Delete', icon: 'bi-trash3', danger: true, onClick: () => softDelete('entry', ev.id, ev.title, reload) },
                 ]);
                 entriesEl.appendChild(row);

@@ -89,8 +89,8 @@ export async function renderDashboardView(container, navigate) {
 
         const eventsBody = (data.upcoming_events || []).length
             ? `<ul class="dash-list">${data.upcoming_events.map(ev => `
-                <li><span class="bujo-sym">○</span>
-                    <span class="flex-grow-1">${escapeHtml(ev.title)}</span>
+                <li><span class="bujo-sym">${ev.cancelled_at ? '⊘' : '○'}</span>
+                    <span class="flex-grow-1 ${ev.cancelled_at ? 'ev-cancelled' : ''}">${escapeHtml(ev.title)}</span>
                     <span class="text-muted-journal small">${escapeHtml(ev.entry_date ? formatRange(ev.entry_date, ev.end_date) : formatMonthTitle(ev.entry_month))}</span>
                 </li>`).join('')}</ul>`
             : `<div class="dash-empty">Nothing coming up.</div>`;

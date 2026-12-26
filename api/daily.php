@@ -49,6 +49,11 @@ try {
             if (!$id) $app->sendError('Valid entry id is required.', 422);
             $app->sendSuccess(['entry' => $service->updateEntry($userId, $id, $body)]);
         }
+        if ($action === 'cancel_entry' || $action === 'reinstate_entry') {
+            $id = Validator::positiveInt($body['id'] ?? null);
+            if (!$id) $app->sendError('Valid entry id is required.', 422);
+            $app->sendSuccess(['entry' => $service->setEntryCancelled($userId, $id, $action === 'cancel_entry')]);
+        }
         if ($action === 'delete_entry') {
             $id = Validator::positiveInt($body['id'] ?? null);
             if (!$id) $app->sendError('Valid entry id is required.', 422);

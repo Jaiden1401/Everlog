@@ -1486,3 +1486,12 @@ button.dash-thought { white-space: normal; }
 .open-sub span { text-transform: none; letter-spacing: 0; color: var(--prio-med); }
 .open-sub:first-child { padding-top: 0; }
 .drawer-badge.is-warn { background: var(--prio-med); color: #1a1405; }
+
+/* ---- Cancelled tasks and events: kept, struck through ---- */
+.bujo-title.cancelled, .ev-cancelled, .is-cancelled .ev-title {
+    text-decoration: line-through;
+    text-decoration-thickness: 1.5px;
+    color: var(--text-muted);
+}
+.bujo-bullet-btn.cancelled { color: var(--text-muted); }
+.is-cancelled .bujo-sym { color: var(--text-muted); }

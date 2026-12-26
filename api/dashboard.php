@@ -72,7 +72,7 @@ try {
         'monthly'          => [
             'goals'            => $monthlyPage['goals'],
             'open_tasks'       => array_values(array_filter($monthlyPage['tasks'], fn($t) => $t['occurrence_status'] === 'open')),
-            'all_tasks_count'  => count($monthlyPage['tasks']),
+            'all_tasks_count'  => count(array_filter($monthlyPage['tasks'], fn($t) => $t['occurrence_status'] !== 'cancelled')),
             'done_tasks_count' => count(array_filter($monthlyPage['tasks'], fn($t) => $t['occurrence_status'] === 'completed')),
             'events'           => array_slice($monthlyPage['events'], 0, 5),
         ],

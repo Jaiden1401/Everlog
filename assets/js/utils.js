@@ -107,6 +107,7 @@ export function bujoSymbol(type, status = 'open') {
     if (type === 'note') return '–';
     if (status === 'completed') return '×';
     if (status === 'migrated') return '>';
+    if (status === 'cancelled') return '⊘';
     return '•';
 }
 

@@ -1,6 +1,6 @@
 import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
-import { bindRowMenu, menuButtonHtml, softDelete } from '../components/actions.js';
+import { bindRowMenu, menuButtonHtml, softDelete, cancelEntry } from '../components/actions.js';
 import { openEntryEditor } from '../components/entryEditor.js';
 import { renderTaskRow } from '../components/taskItem.js';
 import { escapeHtml, formatMonthTitle, formatRange, emptyHtml, showToast, startLoading } from '../utils.js';
@@ -116,16 +116,20 @@ export async function renderFutureLogView(container) {
                 const row = document.createElement('div');
                 row.className = 'd-flex justify-content-between align-items-center py-1 border-bottom-journal small';
                 const label = ev.entry_date ? formatRange(ev.entry_date, ev.end_date) : '';
+                const cancelled = !!ev.cancelled_at;
                 row.innerHTML = `
-                    <div class="min-w-0">
-                        <span class="bujo-sym me-1">○</span>
+                    <div class="min-w-0 ${cancelled ? 'is-cancelled' : ''}">
+                        <span class="bujo-sym me-1">${cancelled ? '⊘' : '○'}</span>
                         <span class="text-muted-journal me-1">${escapeHtml(label)}</span>
-                        <span>${escapeHtml(ev.title)}</span>
+                        <span class="ev-title">${escapeHtml(ev.title)}</span>
                     </div>
                     ${menuButtonHtml('Event actions')}
                 `;
                 bindRowMenu(row.querySelector('.row-menu-btn'), () => [
                     { label: 'Edit', icon: 'bi-pencil', onClick: () => openEntryEditor(ev, 'future_log.php', reload) },
+                    cancelled
+                        ? { label: 'Reinstate', icon: 'bi-arrow-counterclockwise', onClick: () => cancelEntry(ev.id, ev.title, false, reload) }
+                        : { label: 'Cancel event', icon: 'bi-slash-circle', onClick: () => cancelEntry(ev.id, ev.title, true, reload) },
                     { label: 'Delete', icon: 'bi-trash3', danger: true, onClick: () => softDelete('entry', ev.id, ev.title, reload) },
                 ]);
                 eventsEl.appendChild(row);
