@@ -1,6 +1,6 @@
 /* Everlog service worker: makes the app installable and keeps the app shell available offline.
  * Journal data (api/*) is never cached, so private content is not stored by the service worker. */
-const CACHE = 'everlog-shell-v5';
+const CACHE = 'everlog-shell-v6';
 const SHELL = [
   './',
   'index.html',
@@ -36,7 +36,8 @@ self.addEventListener('fetch', (event) => {
 
   // Network first (always fresh when online), fall back to cache when offline.
   event.respondWith(
-    fetch(req)
+    // Revalidate with the server so a new release is never mixed with older cached modules.
+    (req.mode === 'navigate' || !sameOrigin ? fetch(req) : fetch(req, { cache: 'no-cache' }))
       .then((res) => {
         if (res && res.ok) {
           const copy = res.clone();

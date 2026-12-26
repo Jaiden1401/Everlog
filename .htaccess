@@ -16,3 +16,10 @@ AddType application/manifest+json .webmanifest
 <Files "sw.js">
     Header set Cache-Control "no-cache"
 </Files>
+
+# Scripts, styles and pages: always check with the server before reusing a copy.
+# (Unchanged files still answer "not modified", so this stays fast, but a new
+# release can never be mixed with an old cached module.)
+<FilesMatch "\.(js|css|html)$">
+    Header set Cache-Control "no-cache"
+</FilesMatch>
