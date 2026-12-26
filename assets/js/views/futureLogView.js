@@ -2,7 +2,8 @@ import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
 import { bindRowMenu, menuButtonHtml, softDelete } from '../components/actions.js';
 import { openEntryEditor } from '../components/entryEditor.js';
-import { escapeHtml, formatMonthTitle, formatShortDate, emptyHtml, showToast, startLoading } from '../utils.js';
+import { renderTaskRow } from '../components/taskItem.js';
+import { escapeHtml, formatMonthTitle, formatRange, emptyHtml, showToast, startLoading } from '../utils.js';
 
 export async function renderFutureLogView(container) {
     const year = appState.currentYear || new Date().getFullYear();
@@ -11,21 +12,27 @@ export async function renderFutureLogView(container) {
     try {
         const data = await apiRequest('future_log.php', { params: { year } });
         const reload = () => renderFutureLogView(container);
+        const monthKeys = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
 
-        const byMonth = {};
-        for (let m = 1; m <= 12; m++) {
-            byMonth[`${year}-${String(m).padStart(2, '0')}`] = [];
-        }
+        // An event that spans several months is listed under each month it touches.
+        const eventsByMonth = Object.fromEntries(monthKeys.map(k => [k, []]));
         (data.events || []).forEach(ev => {
-            if (!byMonth[ev.entry_month]) byMonth[ev.entry_month] = [];
-            byMonth[ev.entry_month].push(ev);
+            const startKey = ev.entry_date ? ev.entry_date.slice(0, 7) : ev.entry_month;
+            const endKey = ev.end_date ? ev.end_date.slice(0, 7) : startKey;
+            monthKeys.forEach(k => {
+                if (k >= startKey && k <= endKey) eventsByMonth[k].push(ev);
+            });
+        });
+        const tasksByMonth = {};
+        (data.tasks || []).forEach(t => {
+            (tasksByMonth[t.occurrence_month] = tasksByMonth[t.occurrence_month] || []).push(t);
         });
 
         container.innerHTML = `
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
                 <div>
                     <h2 class="h5 fw-semibold mb-0">Future Log — ${year}</h2>
-                    <div class="small text-muted-journal">Events recorded here automatically appear in their monthly calendar</div>
+                    <div class="small text-muted-journal">Events appear on their monthly calendar. Tasks moved to a later month wait here.</div>
                 </div>
                 <div class="d-flex align-items-center gap-1">
                     <button type="button" class="btn btn-sm btn-ghost-journal" id="prevYearBtn"><i class="bi bi-chevron-left"></i> ${year - 1}</button>
@@ -34,15 +41,20 @@ export async function renderFutureLogView(container) {
             </div>
 
             <div class="journal-card">
-                <form id="futureLogForm" class="row g-2 align-items-center">
-                    <div class="col-12 col-sm-auto">
+                <form id="futureLogForm" class="row g-2 align-items-end">
+                    <div class="col-12">
+                        <input type="text" id="flTitle" class="form-control journal-input" placeholder="Add an upcoming event…" required maxlength="500" autocomplete="off">
+                    </div>
+                    <div class="col-6 col-sm-4">
+                        <label class="form-label small text-muted-journal mb-1">Starts</label>
                         <input type="date" id="flDate" class="form-control form-control-sm journal-input" required value="${year}-01-01">
                     </div>
-                    <div class="col">
-                        <input type="text" id="flTitle" class="form-control form-control-sm journal-input" placeholder="Add an upcoming event..." required>
+                    <div class="col-6 col-sm-4">
+                        <label class="form-label small text-muted-journal mb-1">Ends (optional)</label>
+                        <input type="date" id="flEnd" class="form-control form-control-sm journal-input" min="${year}-01-01">
                     </div>
-                    <div class="col-auto">
-                        <button type="submit" class="btn btn-sm btn-accent">Add Event</button>
+                    <div class="col-12 col-sm-4 d-grid">
+                        <button type="submit" class="btn btn-sm btn-accent">Add event</button>
                     </div>
                 </form>
             </div>
@@ -59,17 +71,24 @@ export async function renderFutureLogView(container) {
             reload();
         });
 
+        const startEl = document.getElementById('flDate');
+        const endEl = document.getElementById('flEnd');
+        startEl.addEventListener('change', () => {
+            endEl.min = startEl.value;
+            if (endEl.value && endEl.value < startEl.value) endEl.value = '';
+        });
+
         document.getElementById('futureLogForm').addEventListener('submit', async (e) => {
             e.preventDefault();
-            const d = document.getElementById('flDate').value;
+            const d = startEl.value;
             const title = document.getElementById('flTitle').value.trim();
             if (!d || !title) return;
             try {
                 await apiRequest('future_log.php', {
                     method: 'POST',
-                    body: { action: 'create_entry', entry_date: d, entry_month: d.slice(0, 7), title },
+                    body: { action: 'create_entry', entry_date: d, end_date: endEl.value || null, entry_month: d.slice(0, 7), title },
                 });
-                showToast('Future log event added');
+                showToast('Added to the future log');
                 reload();
             } catch (err) {
                 showToast(err.message, true);
@@ -77,31 +96,45 @@ export async function renderFutureLogView(container) {
         });
 
         const grid = document.getElementById('futureLogMonths');
-        Object.entries(byMonth).forEach(([mKey, events]) => {
+        monthKeys.forEach(mKey => {
+            const events = eventsByMonth[mKey];
+            const tasks = tasksByMonth[mKey] || [];
             const col = document.createElement('div');
             col.className = 'col-12 col-md-6';
             col.innerHTML = `
                 <div class="journal-card h-100 mb-0">
                     <h3 class="journal-card-title mb-2">${escapeHtml(formatMonthTitle(mKey))}</h3>
-                    ${events.length === 0 ? emptyHtml('No events.') : events.map(ev => `
-                        <div class="d-flex justify-content-between align-items-center py-1 border-bottom-journal small">
-                            <div>
-                                <span class="bujo-sym me-1">○</span>
-                                <span class="text-muted-journal me-1">${ev.entry_date ? escapeHtml(formatShortDate(ev.entry_date).split(',')[0]) : ''}</span>
-                                <span>${escapeHtml(ev.title)}</span>
-                            </div>
-                            ${menuButtonHtml('Event actions')}
-                        </div>
-                    `).join('')}
+                    <div class="fl-events"></div>
+                    <div class="fl-tasks"></div>
+                    ${events.length === 0 && tasks.length === 0 ? emptyHtml('Nothing planned.') : ''}
                 </div>
             `;
-            col.querySelectorAll('.border-bottom-journal').forEach((rowEl, idx) => {
-                const ev = events[idx];
-                bindRowMenu(rowEl.querySelector('.row-menu-btn'), () => [
+
+            const eventsEl = col.querySelector('.fl-events');
+            events.forEach(ev => {
+                const row = document.createElement('div');
+                row.className = 'd-flex justify-content-between align-items-center py-1 border-bottom-journal small';
+                const label = ev.entry_date ? formatRange(ev.entry_date, ev.end_date) : '';
+                row.innerHTML = `
+                    <div class="min-w-0">
+                        <span class="bujo-sym me-1">○</span>
+                        <span class="text-muted-journal me-1">${escapeHtml(label)}</span>
+                        <span>${escapeHtml(ev.title)}</span>
+                    </div>
+                    ${menuButtonHtml('Event actions')}
+                `;
+                bindRowMenu(row.querySelector('.row-menu-btn'), () => [
                     { label: 'Edit', icon: 'bi-pencil', onClick: () => openEntryEditor(ev, 'future_log.php', reload) },
                     { label: 'Delete', icon: 'bi-trash3', danger: true, onClick: () => softDelete('entry', ev.id, ev.title, reload) },
                 ]);
+                eventsEl.appendChild(row);
             });
+
+            if (tasks.length) {
+                const taskEl = col.querySelector('.fl-tasks');
+                taskEl.innerHTML = `<div class="dash-subhead mt-3 mb-1">Planned tasks</div>`;
+                tasks.forEach(t => taskEl.appendChild(renderTaskRow(t, { onRefresh: reload, showOrigin: false })));
+            }
             grid.appendChild(col);
         });
     } catch (err) {

@@ -69,6 +69,21 @@ export function formatShortDate(dateStr) {
     return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+/** "6 Dec" (adds the year when it is not the current one). */
+export function formatDayMonth(dateStr) {
+    if (!dateStr) return '';
+    const d = new Date(dateStr + 'T12:00:00');
+    const sameYear = dateStr.slice(0, 4) === todayStr().slice(0, 4);
+    return d.toLocaleDateString(undefined, sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/** "6 Dec" for a single day, "6 Dec – 20 Dec" for a range. */
+export function formatRange(start, end) {
+    if (!start) return '';
+    if (!end || end === start) return formatDayMonth(start);
+    return `${formatDayMonth(start)} – ${formatDayMonth(end)}`;
+}
+
 export function formatMonthTitle(monthStr) {
     if (!monthStr) return '';
     const [y, m] = monthStr.split('-').map(Number);

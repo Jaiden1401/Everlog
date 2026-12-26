@@ -35,3 +35,6 @@
 
 ## Columns reserved for later phases (added by migration 001)
 `journal_entries.end_date` (future-log date ranges), `goals.habit_id` / `goals.progress_mode` (goal progress from a habit), `recurrence_rules.target` (`daily_page` or `monthly_list`).
+
+## Phase 2 (migration 002)
+`day_headlines (user_id, day, entry_id)` stores which event the monthly calendar shows on a given day when several fall on it. Event date ranges use `journal_entries.end_date` (added in 001). Recurring tasks that live on the monthly list use `recurrence_rules.target = 'monthly_list'` with an optional due day in `day_of_month`; each generated month is a normal `tasks` row linked to its rule through `recurrence_rule_id`.

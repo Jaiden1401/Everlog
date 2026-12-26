@@ -92,6 +92,18 @@ function renderQuickAddFields() {
                 <input type="date" id="qaTaskDate" class="form-control journal-input" value="${date}">
                 <div class="form-text small text-muted-journal" id="qaTaskDateHint"></div>
             </div>
+            <div class="mb-3 d-none" id="qaTaskRepeatWrap">
+                <label class="form-label small text-muted-journal">Repeat</label>
+                <select id="qaTaskRepeat" class="form-select journal-input">
+                    <option value="none">Does not repeat</option>
+                    <option value="monthly:1">Every month</option>
+                    <option value="monthly:2">Every 2 months</option>
+                    <option value="monthly:3">Every 3 months</option>
+                    <option value="monthly:6">Every 6 months</option>
+                    <option value="yearly:1">Every year</option>
+                </select>
+                <div class="form-text small text-muted-journal">Reappears on each month's list as its own task. A due date's day becomes the due day.</div>
+            </div>
             <div class="mb-3">
                 <label class="form-label small text-muted-journal">Priority</label>
                 <div class="seg-control" id="qaTaskPrioSeg">
@@ -108,7 +120,9 @@ function renderQuickAddFields() {
         const dateInput = container.querySelector('#qaTaskDate');
         const dateLabel = container.querySelector('#qaTaskDateLabel');
         const dateHint = container.querySelector('#qaTaskDateHint');
+        const repeatWrap = container.querySelector('#qaTaskRepeatWrap');
         const applyScope = (scope) => {
+            repeatWrap.classList.toggle('d-none', scope !== 'monthly');
             if (scope === 'monthly') {
                 dateLabel.textContent = 'Due date (optional)';
                 dateInput.required = false;
@@ -131,11 +145,17 @@ function renderQuickAddFields() {
             </div>
             <div class="row g-2 mb-3">
                 <div class="col-6">
-                    <label class="form-label small text-muted-journal">Date</label>
+                    <label class="form-label small text-muted-journal">Starts</label>
                     <input type="date" id="qaEventDate" class="form-control journal-input" value="${date}" required>
                 </div>
                 <div class="col-6">
-                    <label class="form-label small text-muted-journal">Record in</label>
+                    <label class="form-label small text-muted-journal">Ends (optional)</label>
+                    <input type="date" id="qaEventEnd" class="form-control journal-input" min="${date}">
+                </div>
+            </div>
+            <div class="mb-3">
+                <label class="form-label small text-muted-journal">Record in</label>
+                <div>
                     <select id="qaEventScope" class="form-select journal-input">
                         <option value="daily">Daily journal</option>
                         <option value="future_log">Future log</option>
@@ -147,6 +167,12 @@ function renderQuickAddFields() {
                 <label class="form-check-label small text-muted-journal" for="qaEventSignificant">Show on the monthly calendar</label>
             </div>
         `;
+        const startEl = container.querySelector('#qaEventDate');
+        const endEl = container.querySelector('#qaEventEnd');
+        startEl.addEventListener('change', () => {
+            endEl.min = startEl.value;
+            if (endEl.value && endEl.value < startEl.value) endEl.value = '';
+        });
     } else if (currentQaType === 'note') {
         container.innerHTML = `
             <div class="mb-3">
@@ -260,7 +286,7 @@ async function handleQuickAddSubmit(e) {
         if (currentQaType === 'task') {
             const scope = segValue('qaTaskScopeSeg', 'scope') || 'daily';
             const picked = document.getElementById('qaTaskDate').value || null;
-            await apiRequest('tasks.php', {
+            const res = await apiRequest('tasks.php', {
                 method: 'POST',
                 body: {
                     action: 'create',
@@ -273,7 +299,23 @@ async function handleQuickAddSubmit(e) {
                     notes: document.getElementById('qaTaskNotes').value.trim(),
                 },
             });
-            showToast(scope === 'monthly' ? 'Added to the monthly list' : 'Task added');
+            if (scope === 'monthly') {
+                const repeat = document.getElementById('qaTaskRepeat').value;
+                if (repeat !== 'none' && res && res.task) {
+                    const [frequency, interval] = repeat.split(':');
+                    await apiRequest('tasks.php', {
+                        method: 'POST',
+                        body: {
+                            action: 'make_recurring',
+                            task_id: res.task.id,
+                            frequency,
+                            interval_value: Number(interval),
+                            due_day: picked ? Number(picked.slice(8, 10)) : null,
+                        },
+                    });
+                }
+            }
+            showToast(scope === 'monthly' ? (document.getElementById('qaTaskRepeat').value !== 'none' ? 'Added, and it will repeat' : 'Added to the monthly list') : 'Task added');
         } else if (currentQaType === 'event') {
             const scope = document.getElementById('qaEventScope').value;
             const d = document.getElementById('qaEventDate').value;
@@ -284,6 +326,7 @@ async function handleQuickAddSubmit(e) {
                     entry_type: 'event',
                     scope,
                     entry_date: d,
+                    end_date: document.getElementById('qaEventEnd').value || null,
                     entry_month: d.slice(0, 7),
                     title: document.getElementById('qaEventTitle').value.trim(),
                     is_significant: document.getElementById('qaEventSignificant').checked ? 1 : 0,

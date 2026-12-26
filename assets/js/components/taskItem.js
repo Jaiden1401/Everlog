@@ -1,6 +1,6 @@
 import { apiRequest } from '../api.js';
 import { bindRowMenu, menuButtonHtml, softDelete } from './actions.js';
-import { bujoSymbol, escapeHtml, formatShortDate, priorityBadge, showToast, addDays, todayStr } from '../utils.js';
+import { bujoSymbol, escapeHtml, formatShortDate, priorityBadge, showToast, addDays, addMonths, todayStr } from '../utils.js';
 
 export function renderTaskRow(task, { onRefresh, showOrigin = true } = {}) {
     const status = task.occurrence_status || task.status || 'open';
@@ -19,6 +19,9 @@ export function renderTaskRow(task, { onRefresh, showOrigin = true } = {}) {
         metaParts.push(`<span class="tag-pill">Monthly</span>`);
     } else if (showOrigin && task.origin_type === 'recurring') {
         metaParts.push(`<span class="tag-pill">Recurring</span>`);
+    }
+    if (task.recurrence_rule_id && !(showOrigin && task.origin_type === 'recurring')) {
+        metaParts.push(`<span class="tag-pill" title="Repeats"><i class="bi bi-arrow-repeat"></i> Repeats</span>`);
     }
     if (isMigrated) {
         metaParts.push(`<span class="tag-pill">Migrated</span>`);
@@ -82,13 +85,13 @@ export function renderTaskRow(task, { onRefresh, showOrigin = true } = {}) {
     const migrateBtn = row.querySelector('.btn-migrate');
     if (migrateBtn) {
         migrateBtn.addEventListener('click', () => {
-            openMigrateModal(task.occurrence_id, task.occurrence_date || todayStr(), onRefresh);
+            openMigrateModal(task.occurrence_id, migrateContext(task), onRefresh);
         });
     }
 
     bindRowMenu(row.querySelector('.row-menu-btn'), () => [
         { label: 'Edit / details', icon: 'bi-pencil', onClick: () => openTaskHistoryModal(taskId, onRefresh) },
-        status === 'open' && { label: 'Migrate…', icon: 'bi-arrow-right-short', onClick: () => openMigrateModal(task.occurrence_id, task.occurrence_date || todayStr(), onRefresh) },
+        status === 'open' && { label: 'Migrate…', icon: 'bi-arrow-right-short', onClick: () => openMigrateModal(task.occurrence_id, migrateContext(task), onRefresh) },
         { label: 'History', icon: 'bi-clock-history', onClick: () => openTaskHistoryModal(taskId, onRefresh) },
         { label: 'Delete', icon: 'bi-trash3', danger: true, onClick: () => softDelete('task', taskId, task.title, onRefresh) },
     ]);
@@ -96,54 +99,89 @@ export function renderTaskRow(task, { onRefresh, showOrigin = true } = {}) {
     return row;
 }
 
-export function openMigrateModal(occurrenceId, currentDate, onDone) {
+function migrateContext(task) {
+    return {
+        type: task.occurrence_type || 'daily',
+        date: task.occurrence_date || todayStr(),
+        month: task.occurrence_month || (task.occurrence_date || todayStr()).slice(0, 7),
+    };
+}
+
+export function openMigrateModal(occurrenceId, ctx, onDone) {
+    // Older callers passed a plain date string.
+    if (typeof ctx === 'string' || !ctx) ctx = { type: 'daily', date: ctx || todayStr(), month: (ctx || todayStr()).slice(0, 7) };
+
     const modalEl = document.getElementById('appModal');
     const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
-    document.getElementById('appModalTitle').textContent = 'Migrate Task';
+    document.getElementById('appModalTitle').textContent = 'Migrate task';
 
-    const tomorrow = addDays(currentDate || todayStr(), 1);
-    const nextWeek = addDays(currentDate || todayStr(), 7);
+    const baseDate = ctx.date;
+    const tomorrow = addDays(baseDate, 1);
+    const nextWeek = addDays(baseDate, 7);
+    const nextMonth = addMonths(ctx.month, 1);
+    const isMonthly = ctx.type === 'monthly';
+
+    const monthBlock = `
+        <div class="migrate-block mb-3">
+            <div class="dash-subhead">To another month</div>
+            <div class="d-flex flex-wrap gap-2 mb-2">
+                <button type="button" class="btn btn-sm btn-ghost-journal quick-mig-month" data-month="${nextMonth}">Next month</button>
+            </div>
+            <form id="migrateMonthForm" class="d-flex gap-2">
+                <input type="month" id="migrateDestMonth" class="form-control journal-input" value="${nextMonth}" required>
+                <button type="submit" class="btn btn-accent flex-shrink-0">Move to month</button>
+            </form>
+            <div class="form-text small text-muted-journal">Months ahead also appear in your Future Log, and on that month's list when it arrives.</div>
+        </div>
+    `;
+    const dayBlock = `
+        <div class="migrate-block mb-3">
+            <div class="dash-subhead">To a day</div>
+            <div class="d-flex flex-wrap gap-2 mb-2">
+                <button type="button" class="btn btn-sm btn-ghost-journal quick-mig-date" data-date="${tomorrow}">Tomorrow</button>
+                <button type="button" class="btn btn-sm btn-ghost-journal quick-mig-date" data-date="${nextWeek}">In 7 days</button>
+            </div>
+            <form id="migrateTaskForm" class="d-flex gap-2">
+                <input type="date" id="migrateDestDate" class="form-control journal-input" value="${tomorrow}" required>
+                <button type="submit" class="btn btn-accent flex-shrink-0">Move to day</button>
+            </form>
+        </div>
+    `;
 
     document.getElementById('appModalBody').innerHTML = `
         <p class="small text-muted-journal mb-3">
-            The original entry will remain preserved with the migration symbol (<code>&gt;</code>) and a linked occurrence will be created on the new date.
+            The original stays where it is, marked <code>&gt;</code>, and a linked entry is created at the destination. Nothing is lost.
         </p>
-        <div class="d-flex gap-2 mb-3">
-            <button type="button" class="btn btn-sm btn-ghost-journal quick-mig-date" data-date="${tomorrow}">Tomorrow (${tomorrow})</button>
-            <button type="button" class="btn btn-sm btn-ghost-journal quick-mig-date" data-date="${nextWeek}">+7 Days (${nextWeek})</button>
-        </div>
-        <form id="migrateTaskForm">
-            <div class="mb-3">
-                <label class="form-label small text-muted-journal">Destination Date</label>
-                <input type="date" id="migrateDestDate" class="form-control journal-input" value="${tomorrow}" required>
-            </div>
-            <div class="d-flex justify-content-end gap-2">
-                <button type="button" class="btn btn-ghost-journal" data-bs-dismiss="modal">Cancel</button>
-                <button type="submit" class="btn btn-accent">Migrate</button>
-            </div>
-        </form>
+
+        ${isMonthly ? monthBlock + dayBlock : dayBlock + monthBlock}
     `;
 
-    document.querySelectorAll('.quick-mig-date').forEach(btn => {
-        btn.addEventListener('click', () => {
-            document.getElementById('migrateDestDate').value = btn.dataset.date;
-        });
-    });
-
-    document.getElementById('migrateTaskForm').addEventListener('submit', async (e) => {
-        e.preventDefault();
+    const send = async (body, label) => {
         try {
-            const toDate = document.getElementById('migrateDestDate').value;
-            await apiRequest('tasks.php', {
-                method: 'POST',
-                body: { action: 'migrate', occurrence_id: occurrenceId, to_date: toDate },
-            });
+            await apiRequest('tasks.php', { method: 'POST', body: { action: 'migrate', occurrence_id: occurrenceId, ...body } });
             modal.hide();
-            showToast(`Task migrated to ${toDate}`);
+            showToast(`Task migrated to ${label}`);
             if (onDone) onDone();
         } catch (err) {
             showToast(err.message, true);
         }
+    };
+
+    document.querySelectorAll('.quick-mig-date').forEach(btn => {
+        btn.addEventListener('click', () => { document.getElementById('migrateDestDate').value = btn.dataset.date; });
+    });
+    document.querySelectorAll('.quick-mig-month').forEach(btn => {
+        btn.addEventListener('click', () => { document.getElementById('migrateDestMonth').value = btn.dataset.month; });
+    });
+    document.getElementById('migrateTaskForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const toDate = document.getElementById('migrateDestDate').value;
+        send({ to_date: toDate }, toDate);
+    });
+    document.getElementById('migrateMonthForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const toMonth = document.getElementById('migrateDestMonth').value;
+        send({ to_month: toMonth }, toMonth);
     });
 
     modal.show();
@@ -201,6 +239,7 @@ export async function openTaskHistoryModal(taskId, onDone) {
                     <button type="button" class="btn btn-sm btn-ghost-journal text-danger-journal" id="editTaskDelete"><i class="bi bi-trash3 me-1"></i>Delete</button>
                 </div>
             </form>
+            ${t.origin_type === 'monthly' ? repeatSectionHtml(t) : ''}
             <h6 class="small fw-semibold text-muted-journal text-uppercase mb-2">Complete History</h6>
             <div>${histHtml || '<div class="small text-muted-journal">No history recorded.</div>'}</div>
         `;
@@ -227,6 +266,33 @@ export async function openTaskHistoryModal(taskId, onDone) {
             }
         });
 
+        const repeatForm = document.getElementById('repeatForm');
+        if (repeatForm) {
+            repeatForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const choice = document.getElementById('repeatChoice').value;
+                const dueDay = Number(document.getElementById('repeatDay').value) || null;
+                try {
+                    if (choice === 'none') {
+                        if (t.recurrence && t.recurrence.status === 'active') {
+                            await apiRequest('tasks.php', { method: 'POST', body: { action: 'recurrence_status', rule_id: t.recurrence.id, status: 'stopped' } });
+                        }
+                    } else {
+                        const [frequency, interval] = choice.split(':');
+                        await apiRequest('tasks.php', {
+                            method: 'POST',
+                            body: { action: 'make_recurring', task_id: taskId, frequency, interval_value: Number(interval), due_day: dueDay },
+                        });
+                    }
+                    showToast(choice === 'none' ? 'No longer repeating' : 'Repeat saved');
+                    modal.hide();
+                    if (onDone) onDone();
+                } catch (err) {
+                    showToast(err.message, true);
+                }
+            });
+        }
+
         document.getElementById('editTaskDelete').addEventListener('click', () => {
             modal.hide();
             softDelete('task', taskId, t.title, onDone);
@@ -234,4 +300,33 @@ export async function openTaskHistoryModal(taskId, onDone) {
     } catch (err) {
         body.innerHTML = `<div class="alert-journal">${escapeHtml(err.message)}</div>`;
     }
+}
+
+function repeatSectionHtml(t) {
+    const r = t.recurrence && t.recurrence.status === 'active' ? t.recurrence : null;
+    const current = r ? `${r.frequency}:${r.interval_value}` : 'none';
+    const options = [
+        ['none', 'Does not repeat'],
+        ['monthly:1', 'Every month'],
+        ['monthly:2', 'Every 2 months'],
+        ['monthly:3', 'Every 3 months'],
+        ['monthly:6', 'Every 6 months'],
+        ['yearly:1', 'Every year'],
+    ];
+    return `
+        <form id="repeatForm" class="mb-4 p-3 rounded" style="background:var(--bg-base);border:1px solid var(--border-subtle);">
+            <div class="small fw-semibold mb-2"><i class="bi bi-arrow-repeat me-1"></i>Repeat</div>
+            <div class="row g-2 mb-2">
+                <div class="col-7">
+                    <select id="repeatChoice" class="form-select form-select-sm journal-input">
+                        ${options.map(([v, l]) => `<option value="${v}" ${v === current ? 'selected' : ''}>${l}</option>`).join('')}
+                    </select>
+                </div>
+                <div class="col-5">
+                    <input type="number" id="repeatDay" class="form-control form-control-sm journal-input" min="1" max="31" placeholder="Due day" value="${r && r.day_of_month ? r.day_of_month : ''}" title="Optional day of the month it is due">
+                </div>
+            </div>
+            <div class="form-text small text-muted-journal mb-2">Each repeat is a separate task with its own completion. Past months are never changed. A due day also puts it on that day's page.</div>
+            <button type="submit" class="btn btn-sm btn-ghost-journal">Save repeat</button>
+        </form>`;
 }

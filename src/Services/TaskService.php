@@ -118,11 +118,14 @@ class TaskService
             Response::error('Invalid month.', 422);
         }
 
+        // Recurring tasks that live on the monthly list appear when their month is opened.
+        $this->generateMonthlyListTasks($userId, $month);
+
         $stmt = $this->db->prepare(
             'SELECT o.id AS occurrence_id, o.task_id, o.occurrence_type, o.occurrence_month,
                     o.status AS occurrence_status, o.completed_at AS occurrence_completed_at,
                     t.title, t.notes, t.priority, t.origin_type, t.origin_date, t.origin_month, t.due_date,
-                    t.status AS task_status, t.created_at,
+                    t.recurrence_rule_id, t.status AS task_status, t.created_at,
                     (SELECT MIN(d.occurrence_date) FROM task_occurrences d
                      WHERE d.task_id = t.id AND d.occurrence_type = "daily" AND d.status = "open") AS scheduled_date,
                     (SELECT COUNT(*) FROM task_occurrences d2
@@ -179,25 +182,67 @@ class TaskService
         }
     }
 
-    public function migrateOccurrence(int $userId, int $occurrenceId, string $toDate): array
+    /**
+     * Migrates an open entry either to another day or to another month's task list.
+     * Months beyond the current one are what the Future Log shows as planned tasks.
+     * The original entry is kept (marked migrated) and linked to the new one.
+     */
+    public function migrateOccurrence(int $userId, int $occurrenceId, ?string $toDate, ?string $toMonth = null): array
     {
-        if (!Validator::isValidDate($toDate)) {
+        $toDate = ($toDate === null || $toDate === '') ? null : $toDate;
+        $toMonth = ($toMonth === null || $toMonth === '') ? null : $toMonth;
+        if ($toDate === null && $toMonth === null) {
+            Response::error('Choose a day or a month to migrate to.', 422);
+        }
+        if ($toDate !== null && !Validator::isValidDate($toDate)) {
             Response::error('Invalid destination date.', 422);
+        }
+        if ($toMonth !== null && !Validator::isValidMonth($toMonth)) {
+            Response::error('Invalid destination month.', 422);
         }
 
         $occ = $this->getOwnedOccurrence($userId, $occurrenceId);
         if ($occ['status'] !== 'open') {
             Response::error('Only open tasks can be migrated.', 422);
         }
-        if ($occ['occurrence_date'] === $toDate) {
-            Response::error('Destination date must be different from the current date.', 422);
-        }
-
         $taskId = (int)$occ['task_id'];
+        $fromMonth = $occ['occurrence_month'] ?: substr((string)$occ['occurrence_date'], 0, 7);
+
+        if ($toMonth !== null) {
+            if ($occ['occurrence_type'] === 'monthly' && $toMonth === $fromMonth) {
+                Response::error('The task is already on that month\'s list.', 422);
+            }
+            $destType = 'monthly';
+            $destDate = null;
+            $destMonth = $toMonth;
+            $historyTo = $toMonth . '-01';
+            $note = 'Migrated to ' . $toMonth;
+        } else {
+            if ($occ['occurrence_date'] === $toDate) {
+                Response::error('Destination date must be different from the current date.', 422);
+            }
+            $destType = 'daily';
+            $destDate = $toDate;
+            $destMonth = substr($toDate, 0, 7);
+            $historyTo = $toDate;
+            $note = 'Migrated to ' . $toDate;
+        }
 
         $this->db->beginTransaction();
         try {
-            $newOccId = $this->insertOccurrence($userId, $taskId, 'daily', $toDate, substr($toDate, 0, 7));
+            // Reuse an open entry that is already at the destination instead of duplicating it.
+            $existing = $this->db->prepare(
+                'SELECT id FROM task_occurrences
+                 WHERE user_id = :uid AND task_id = :tid AND occurrence_type = :ty AND status = "open" AND id <> :oid
+                   AND ((:ty2 = "monthly" AND occurrence_month = :dm) OR (:ty3 = "daily" AND occurrence_date = :dd))
+                 LIMIT 1'
+            );
+            $existing->execute([
+                ':uid' => $userId, ':tid' => $taskId, ':ty' => $destType, ':oid' => $occurrenceId,
+                ':ty2' => $destType, ':dm' => $destMonth, ':ty3' => $destType, ':dd' => $destDate,
+            ]);
+            $found = $existing->fetchColumn();
+            $newOccId = $found ? (int)$found : $this->insertOccurrence($userId, $taskId, $destType, $destDate, $destMonth);
 
             $upd = $this->db->prepare(
                 'UPDATE task_occurrences SET status = "migrated", migrated_to_occurrence_id = :newId
@@ -206,18 +251,13 @@ class TaskService
             $upd->execute([':newId' => $newOccId, ':oid' => $occurrenceId, ':uid' => $userId]);
 
             $this->addHistory(
-                $userId,
-                $taskId,
-                'migrated',
-                $occ['occurrence_date'],
-                $toDate,
-                $occ['occurrence_type'],
-                'daily',
-                'Migrated to ' . $toDate
+                $userId, $taskId, 'migrated',
+                $occ['occurrence_date'] ?: ($fromMonth ? $fromMonth . '-01' : null),
+                $historyTo, $occ['occurrence_type'], $destType, $note
             );
 
             $this->db->commit();
-            return ['new_occurrence_id' => $newOccId, 'to_date' => $toDate];
+            return ['new_occurrence_id' => $newOccId, 'to_date' => $toDate, 'to_month' => $toMonth];
         } catch (\Throwable $e) {
             $this->db->rollBack();
             throw $e;
@@ -342,6 +382,12 @@ class TaskService
 
         $task['occurrences'] = $occStmt->fetchAll();
         $task['history'] = $histStmt->fetchAll();
+        $task['recurrence'] = null;
+        if (!empty($task['recurrence_rule_id'])) {
+            $rStmt = $this->db->prepare('SELECT * FROM recurrence_rules WHERE id = :rid AND user_id = :uid AND deleted_at IS NULL');
+            $rStmt->execute([':rid' => (int)$task['recurrence_rule_id'], ':uid' => $userId]);
+            $task['recurrence'] = $rStmt->fetch() ?: null;
+        }
         return $task;
     }
 
@@ -376,15 +422,22 @@ class TaskService
             ? $input['end_date']
             : null;
         $notes = Validator::nullableStr($input['notes'] ?? null, 5000);
-        $dayOfMonth = isset($input['day_of_month']) && (int)$input['day_of_month'] >= 1 && (int)$input['day_of_month'] <= 31
-            ? (int)$input['day_of_month']
-            : (int)date('j', strtotime($startDate));
+        $target = Validator::isValidEnum($input['target'] ?? '', ['daily_page', 'monthly_list'])
+            ? $input['target'] : 'daily_page';
+        $domGiven = isset($input['day_of_month']) && (int)$input['day_of_month'] >= 1 && (int)$input['day_of_month'] <= 31;
+        if ($target === 'monthly_list') {
+            // On the monthly list the day is an optional due day; without it the task has no due date.
+            $dayOfMonth = $domGiven ? (int)$input['day_of_month'] : null;
+        } else {
+            $dayOfMonth = $domGiven ? (int)$input['day_of_month'] : (int)date('j', strtotime($startDate));
+        }
 
         $stmt = $this->db->prepare(
-            'INSERT INTO recurrence_rules (user_id, title, notes, priority, frequency, interval_value, day_of_month, start_date, end_date, status)
-             VALUES (:uid, :title, :notes, :prio, :freq, :ival, :dom, :sdate, :edate, "active")'
+            'INSERT INTO recurrence_rules (user_id, title, notes, priority, frequency, interval_value, day_of_month, target, start_date, end_date, status)
+             VALUES (:uid, :title, :notes, :prio, :freq, :ival, :dom, :target, :sdate, :edate, "active")'
         );
         $stmt->execute([
+            ':target' => $target,
             ':uid'   => $userId,
             ':title' => $title,
             ':notes' => $notes,
@@ -397,11 +450,153 @@ class TaskService
         ]);
 
         $ruleId = (int)$this->db->lastInsertId();
-        $this->generateDueRecurringTasks($userId, Clock::today());
+        if ($target === 'monthly_list') {
+            $this->generateMonthlyListTasks($userId, Clock::month());
+        } else {
+            $this->generateDueRecurringTasks($userId, Clock::today());
+        }
 
         $rStmt = $this->db->prepare('SELECT * FROM recurrence_rules WHERE id = :id AND user_id = :uid');
         $rStmt->execute([':id' => $ruleId, ':uid' => $userId]);
         return $rStmt->fetch();
+    }
+
+    /**
+     * Turns a task on the monthly list into a recurring one: it reappears on every
+     * (or every Nth) month's list, as a separate task each time. Months already
+     * completed are never touched.
+     */
+    public function makeTaskRecurring(int $userId, int $taskId, array $input): array
+    {
+        $task = $this->getOwnedTask($userId, $taskId);
+        if ($task['origin_type'] !== 'monthly' || empty($task['origin_month'])) {
+            Response::error('Only tasks on a monthly list can be made recurring.', 422);
+        }
+
+        $frequency = Validator::isValidEnum($input['frequency'] ?? '', ['monthly', 'yearly']) ? $input['frequency'] : 'monthly';
+        $interval = max(1, min(60, (int)($input['interval_value'] ?? 1)));
+        $dueDay = isset($input['due_day']) && (int)$input['due_day'] >= 1 && (int)$input['due_day'] <= 31
+            ? (int)$input['due_day'] : null;
+
+        $this->db->beginTransaction();
+        try {
+            if (!empty($task['recurrence_rule_id'])) {
+                $upd = $this->db->prepare(
+                    'UPDATE recurrence_rules SET frequency = :f, interval_value = :i, day_of_month = :d, status = "active"
+                     WHERE id = :rid AND user_id = :uid AND deleted_at IS NULL'
+                );
+                $upd->execute([':f' => $frequency, ':i' => $interval, ':d' => $dueDay, ':rid' => (int)$task['recurrence_rule_id'], ':uid' => $userId]);
+                $ruleId = (int)$task['recurrence_rule_id'];
+            } else {
+                $ins = $this->db->prepare(
+                    'INSERT INTO recurrence_rules (user_id, title, notes, priority, frequency, interval_value, day_of_month, target, start_date, status)
+                     VALUES (:uid, :title, :notes, :prio, :f, :i, :d, "monthly_list", :sd, "active")'
+                );
+                $ins->execute([
+                    ':uid' => $userId, ':title' => $task['title'], ':notes' => $task['notes'], ':prio' => $task['priority'],
+                    ':f' => $frequency, ':i' => $interval, ':d' => $dueDay, ':sd' => $task['origin_month'] . '-01',
+                ]);
+                $ruleId = (int)$this->db->lastInsertId();
+                // Link this task so its own month is not generated a second time.
+                $link = $this->db->prepare('UPDATE tasks SET recurrence_rule_id = :rid WHERE id = :tid AND user_id = :uid');
+                $link->execute([':rid' => $ruleId, ':tid' => $taskId, ':uid' => $userId]);
+            }
+            $this->addHistory($userId, $taskId, 'edited', null, null, null, null, 'Set to repeat ' . $frequency);
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
+        return $this->getTaskDetails($userId, $taskId);
+    }
+
+    /**
+     * Creates the monthly-list task for each active rule whose turn falls in $month.
+     * Only a few months ahead are generated so browsing far into the future adds nothing.
+     */
+    public function generateMonthlyListTasks(int $userId, string $month): void
+    {
+        $cap = date('Y-m', strtotime(Clock::month() . '-01 +2 months'));
+        if ($month > $cap) {
+            return;
+        }
+        $monthStart = $month . '-01';
+        $daysInMonth = (int)date('t', strtotime($monthStart));
+
+        $stmt = $this->db->prepare(
+            'SELECT * FROM recurrence_rules
+             WHERE user_id = :uid AND status = "active" AND deleted_at IS NULL
+               AND target = "monthly_list" AND start_date <= :mend'
+        );
+        $stmt->execute([':uid' => $userId, ':mend' => date('Y-m-t', strtotime($monthStart))]);
+
+        foreach ($stmt->fetchAll() as $rule) {
+            $startMonth = substr($rule['start_date'], 0, 7);
+            if ($month < $startMonth) continue;
+            if ($rule['end_date'] !== null && substr($rule['end_date'], 0, 7) < $month) continue;
+
+            [$sy, $sm] = array_map('intval', explode('-', $startMonth));
+            [$cy, $cm] = array_map('intval', explode('-', $month));
+            $diff = ($cy - $sy) * 12 + ($cm - $sm);
+            $interval = max(1, (int)$rule['interval_value']);
+            $step = $rule['frequency'] === 'yearly' ? 12 * $interval : $interval;
+            if ($diff % $step !== 0) continue;
+
+            // Includes deleted tasks on purpose: a month you deleted is not brought back.
+            $chk = $this->db->prepare(
+                'SELECT id FROM tasks WHERE user_id = :uid AND recurrence_rule_id = :rid
+                   AND origin_type = "monthly" AND origin_month = :m LIMIT 1'
+            );
+            $chk->execute([':uid' => $userId, ':rid' => $rule['id'], ':m' => $month]);
+            if ($chk->fetch()) continue;
+
+            $due = null;
+            if ($rule['day_of_month'] !== null) {
+                $due = sprintf('%s-%02d', $month, min((int)$rule['day_of_month'], $daysInMonth));
+            }
+
+            $this->db->beginTransaction();
+            try {
+                $ins = $this->db->prepare(
+                    'INSERT INTO tasks (user_id, title, notes, priority, origin_type, origin_date, origin_month, due_date, recurrence_rule_id, status)
+                     VALUES (:uid, :title, :notes, :prio, "monthly", NULL, :omonth, :due, :rid, "open")'
+                );
+                $ins->execute([
+                    ':uid' => $userId, ':title' => $rule['title'], ':notes' => $rule['notes'], ':prio' => $rule['priority'],
+                    ':omonth' => $month, ':due' => $due, ':rid' => $rule['id'],
+                ]);
+                $taskId = (int)$this->db->lastInsertId();
+                $this->addHistory($userId, $taskId, 'created', null, null, 'recurring', 'monthly', 'Generated from recurring schedule');
+                $this->insertOccurrence($userId, $taskId, 'monthly', null, $month);
+                if ($due !== null) {
+                    $this->insertOccurrence($userId, $taskId, 'daily', $due, $month);
+                    $this->addHistory($userId, $taskId, 'scheduled', null, $due, 'monthly', 'daily', 'Scheduled via due date');
+                }
+                $this->db->commit();
+            } catch (\Throwable $e) {
+                $this->db->rollBack();
+                throw $e;
+            }
+        }
+    }
+
+    /** Open monthly-list tasks planned for months after the current one (the Future Log's task section). */
+    public function getPlannedMonthlyTasks(int $userId, int $year): array
+    {
+        $this->generateMonthlyListTasks($userId, Clock::month());
+        $stmt = $this->db->prepare(
+            'SELECT o.id AS occurrence_id, o.task_id, o.occurrence_type, o.occurrence_month,
+                    o.status AS occurrence_status, o.completed_at AS occurrence_completed_at,
+                    t.title, t.notes, t.priority, t.origin_type, t.origin_date, t.origin_month, t.due_date,
+                    t.recurrence_rule_id, t.status AS task_status, t.created_at
+             FROM task_occurrences o
+             INNER JOIN tasks t ON t.id = o.task_id
+             WHERE o.user_id = :uid AND o.occurrence_type = "monthly" AND t.deleted_at IS NULL
+               AND LEFT(o.occurrence_month, 4) = :yr AND o.occurrence_month > :cur AND o.status <> "migrated"
+             ORDER BY o.occurrence_month ASC, FIELD(t.priority, "high", "medium", "low"), o.id ASC'
+        );
+        $stmt->execute([':uid' => $userId, ':yr' => (string)$year, ':cur' => Clock::month()]);
+        return $stmt->fetchAll();
     }
 
     /**
@@ -432,12 +627,19 @@ class TaskService
             $endDate = !empty($input['end_date']) && Validator::isValidDate((string)$input['end_date']) ? (string)$input['end_date'] : null;
         }
 
+        $dayOfMonth = $rule['day_of_month'];
+        if (array_key_exists('day_of_month', $input)) {
+            $d = (int)$input['day_of_month'];
+            $dayOfMonth = ($d >= 1 && $d <= 31) ? $d : ($rule['target'] === 'monthly_list' ? null : $rule['day_of_month']);
+        }
+
         $upd = $this->db->prepare(
             'UPDATE recurrence_rules SET title = :title, notes = :notes, priority = :prio,
-                    interval_value = :ival, frequency = :freq, end_date = :edate
+                    interval_value = :ival, frequency = :freq, end_date = :edate, day_of_month = :dom
              WHERE id = :id AND user_id = :uid'
         );
         $upd->execute([
+            ':dom' => $dayOfMonth,
             ':title' => $title, ':notes' => $notes, ':prio' => $priority,
             ':ival' => $interval, ':freq' => $frequency, ':edate' => $endDate,
             ':id' => $ruleId, ':uid' => $userId,
@@ -466,7 +668,7 @@ class TaskService
     public function generateDueRecurringTasks(int $userId, string $upToDate): void
     {
         $stmt = $this->db->prepare(
-            'SELECT * FROM recurrence_rules WHERE user_id = :uid AND status = "active" AND deleted_at IS NULL AND start_date <= :upTo'
+            'SELECT * FROM recurrence_rules WHERE user_id = :uid AND status = "active" AND deleted_at IS NULL AND target = "daily_page" AND start_date <= :upTo'
         );
         $stmt->execute([':uid' => $userId, ':upTo' => $upToDate]);
         $rules = $stmt->fetchAll();

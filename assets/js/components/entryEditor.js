@@ -15,9 +15,16 @@ export function openEntryEditor(entry, endpoint, onDone) {
                 <label class="form-label small text-muted-journal">${entry.entry_type === 'event' ? 'Event' : 'Note'}</label>
                 <input type="text" id="eeTitle" class="form-control journal-input" value="${escapeHtml(entry.title)}" required maxlength="500">
             </div>
-            <div class="mb-2">
-                <label class="form-label small text-muted-journal">Date</label>
-                <input type="date" id="eeDate" class="form-control journal-input" value="${escapeHtml(entry.entry_date || '')}" required>
+            <div class="row g-2 mb-2">
+                <div class="col-6">
+                    <label class="form-label small text-muted-journal">${entry.entry_type === 'event' ? 'Starts' : 'Date'}</label>
+                    <input type="date" id="eeDate" class="form-control journal-input" value="${escapeHtml(entry.entry_date || '')}" required>
+                </div>
+                ${entry.entry_type === 'event' ? `
+                <div class="col-6">
+                    <label class="form-label small text-muted-journal">Ends (optional)</label>
+                    <input type="date" id="eeEnd" class="form-control journal-input" value="${escapeHtml(entry.end_date || '')}" min="${escapeHtml(entry.entry_date || '')}">
+                </div>` : ''}
             </div>
             <div class="mb-3">
                 <label class="form-label small text-muted-journal">Details (optional)</label>
@@ -39,6 +46,7 @@ export function openEntryEditor(entry, endpoint, onDone) {
         e.preventDefault();
         const date = document.getElementById('eeDate').value || null;
         const sig = document.getElementById('eeSig');
+        const endEl = document.getElementById('eeEnd');
         try {
             await apiRequest(endpoint, {
                 method: 'POST',
@@ -47,6 +55,7 @@ export function openEntryEditor(entry, endpoint, onDone) {
                     id: entry.id,
                     title: document.getElementById('eeTitle').value.trim(),
                     entry_date: date,
+                    end_date: endEl ? (endEl.value || null) : null,
                     entry_month: date ? date.slice(0, 7) : entry.entry_month,
                     content: document.getElementById('eeContent').value.trim(),
                     is_significant: sig ? (sig.checked ? 1 : 0) : Number(entry.is_significant),

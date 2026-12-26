@@ -75,7 +75,16 @@ export async function renderSettingsView(container) {
                     <div class="col-6 col-sm-2">
                         <input type="date" id="recStart" class="form-control form-control-sm journal-input" value="${todayStr()}" required>
                     </div>
-                    <div class="col-12 col-sm-2">
+                    <div class="col-7 col-sm-5">
+                        <select id="recTarget" class="form-select form-select-sm journal-input" title="Where each repeat appears">
+                            <option value="daily_page">Appears on a day's page</option>
+                            <option value="monthly_list">Appears on the monthly list</option>
+                        </select>
+                    </div>
+                    <div class="col-5 col-sm-3">
+                        <input type="number" id="recDay" class="form-control form-control-sm journal-input" min="1" max="31" placeholder="Day (optional)" title="Day of the month it is due">
+                    </div>
+                    <div class="col-12 col-sm-4">
                         <button type="submit" class="btn btn-sm btn-accent w-100">Add</button>
                     </div>
                 </form>
@@ -84,7 +93,7 @@ export async function renderSettingsView(container) {
                     <div class="d-flex justify-content-between align-items-center py-2 border-bottom-journal small rec-row" data-id="${r.id}">
                         <div>
                             <div class="fw-medium">${escapeHtml(r.title)}</div>
-                            <div class="text-muted-journal text-capitalize">${escapeHtml(r.frequency)}${Number(r.interval_value) > 1 ? ` (every ${r.interval_value})` : ''} · Starts ${escapeHtml(r.start_date)} · <strong>${escapeHtml(r.status)}</strong></div>
+                            <div class="text-muted-journal text-capitalize">${escapeHtml(r.frequency)}${Number(r.interval_value) > 1 ? ` (every ${r.interval_value})` : ''} · ${r.target === 'monthly_list' ? 'Monthly list' : 'Day page'}${r.day_of_month ? ` · day ${r.day_of_month}` : ''} · Starts ${escapeHtml(r.start_date)} · <strong>${escapeHtml(r.status)}</strong></div>
                         </div>
                         <div class="d-flex align-items-center gap-1">
                             ${r.status === 'active'
@@ -147,6 +156,8 @@ export async function renderSettingsView(container) {
                         title: document.getElementById('recTitle').value.trim(),
                         frequency: document.getElementById('recFreq').value,
                         start_date: document.getElementById('recStart').value,
+                        target: document.getElementById('recTarget').value,
+                        day_of_month: Number(document.getElementById('recDay').value) || null,
                     },
                 });
                 showToast('Recurring task created');
@@ -244,6 +255,10 @@ function openRecurrenceEditor(rule, onDone) {
                     <input type="date" id="reEnd" class="form-control journal-input" value="${escapeHtml(rule.end_date || '')}">
                 </div>
             </div>
+            <div class="mb-2">
+                <label class="form-label small text-muted-journal">${rule.target === 'monthly_list' ? 'Due day of the month (optional)' : 'Day of the month (monthly repeats)'}</label>
+                <input type="number" id="reDay" class="form-control journal-input" min="1" max="31" value="${rule.day_of_month || ''}">
+            </div>
             <div class="mb-3">
                 <textarea id="reNotes" class="form-control journal-input" rows="2" placeholder="Notes (optional)">${escapeHtml(rule.notes || '')}</textarea>
             </div>
@@ -263,6 +278,7 @@ function openRecurrenceEditor(rule, onDone) {
                     interval_value: Number(document.getElementById('reInterval').value) || 1,
                     priority: document.getElementById('rePrio').value,
                     end_date: document.getElementById('reEnd').value || null,
+                    day_of_month: Number(document.getElementById('reDay').value) || null,
                     notes: document.getElementById('reNotes').value.trim(),
                 },
             });

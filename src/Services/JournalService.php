@@ -28,12 +28,13 @@ class JournalService
         $tasks = $taskService->getDailyOccurrences($userId, $date);
 
         $stmt = $this->db->prepare(
-            'SELECT id, entry_type, scope, entry_date, entry_month, title, content, is_significant, created_at
+            'SELECT id, entry_type, scope, entry_date, end_date, entry_month, title, content, is_significant, created_at
              FROM journal_entries
-             WHERE user_id = :uid AND entry_date = :edate AND deleted_at IS NULL
-             ORDER BY entry_type ASC, id ASC'
+             WHERE user_id = :uid AND deleted_at IS NULL
+               AND (entry_date = :edate1 OR (entry_date < :edate2 AND end_date IS NOT NULL AND end_date >= :edate3))
+             ORDER BY entry_type ASC, entry_date ASC, id ASC'
         );
-        $stmt->execute([':uid' => $userId, ':edate' => $date]);
+        $stmt->execute([':uid' => $userId, ':edate1' => $date, ':edate2' => $date, ':edate3' => $date]);
         $entries = $stmt->fetchAll();
 
         $month = substr($date, 0, 7);
@@ -62,14 +63,30 @@ class JournalService
 
         // Events & significant notes for this month (from daily, monthly, and future_log!)
         $eStmt = $this->db->prepare(
-            'SELECT id, entry_type, scope, entry_date, entry_month, title, content, is_significant, created_at
+            'SELECT id, entry_type, scope, entry_date, end_date, entry_month, title, content, is_significant, created_at
              FROM journal_entries
-             WHERE user_id = :uid AND entry_month = :emonth AND deleted_at IS NULL
+             WHERE user_id = :uid AND deleted_at IS NULL
                AND (scope IN ("monthly", "future_log") OR is_significant = 1)
+               AND (
+                    (entry_date IS NULL AND entry_month = :emonth)
+                 OR (entry_date IS NOT NULL AND entry_date <= :mend AND COALESCE(end_date, entry_date) >= :mstart)
+               )
              ORDER BY COALESCE(entry_date, CONCAT(entry_month, "-01")) ASC, id ASC'
         );
-        $eStmt->execute([':uid' => $userId, ':emonth' => $month]);
+        $monthStart = $month . '-01';
+        $monthEnd = date('Y-m-t', strtotime($monthStart));
+        $eStmt->execute([':uid' => $userId, ':emonth' => $month, ':mend' => $monthEnd, ':mstart' => $monthStart]);
         $events = $eStmt->fetchAll();
+
+        // Which event the user chose to show on days that have several
+        $hStmt = $this->db->prepare(
+            'SELECT day, entry_id FROM day_headlines WHERE user_id = :uid AND day BETWEEN :ms AND :me'
+        );
+        $hStmt->execute([':uid' => $userId, ':ms' => $monthStart, ':me' => $monthEnd]);
+        $headlines = [];
+        foreach ($hStmt->fetchAll() as $h) {
+            $headlines[$h['day']] = (int)$h['entry_id'];
+        }
 
         // Days that have any daily journal activity (tasks or entries)
         $actStmt = $this->db->prepare(
@@ -103,6 +120,7 @@ class JournalService
             'month'        => $month,
             'tasks'        => $monthlyTasks,
             'events'       => $events,
+            'headlines'    => (object)$headlines,
             'active_dates' => $activeDates,
             'goals'        => $monthlyGoals,
             'reflection'   => $reflection,
@@ -112,12 +130,21 @@ class JournalService
     public function getFutureLog(int $userId, int $year): array
     {
         $stmt = $this->db->prepare(
-            'SELECT id, entry_type, scope, entry_date, entry_month, title, content, is_significant, created_at
+            'SELECT id, entry_type, scope, entry_date, end_date, entry_month, title, content, is_significant, created_at
              FROM journal_entries
-             WHERE user_id = :uid AND scope = "future_log" AND deleted_at IS NULL AND LEFT(entry_month, 4) = :yr
-             ORDER BY entry_month ASC, COALESCE(entry_date, CONCAT(entry_month, "-01")) ASC, id ASC'
+             WHERE user_id = :uid AND scope = "future_log" AND deleted_at IS NULL
+               AND (
+                    (entry_date IS NULL AND LEFT(entry_month, 4) = :yr)
+                 OR (entry_date IS NOT NULL AND entry_date <= :yend AND COALESCE(end_date, entry_date) >= :ystart)
+               )
+             ORDER BY COALESCE(entry_date, CONCAT(entry_month, "-01")) ASC, id ASC'
         );
-        $stmt->execute([':uid' => $userId, ':yr' => (string)$year]);
+        $stmt->execute([
+            ':uid' => $userId,
+            ':yr' => (string)$year,
+            ':yend' => sprintf('%04d-12-31', $year),
+            ':ystart' => sprintf('%04d-01-01', $year),
+        ]);
         return $stmt->fetchAll();
     }
 
@@ -136,18 +163,21 @@ class JournalService
             ? $input['entry_month']
             : ($entryDate ? substr($entryDate, 0, 7) : Clock::month());
 
+        $endDate = $this->resolveEndDate($input['end_date'] ?? null, $entryDate);
+
         $content = Validator::nullableStr($input['content'] ?? null, 5000);
         $isSignificant = !empty($input['is_significant']) ? 1 : ($scope === 'future_log' || $scope === 'monthly' ? 1 : 0);
 
         $stmt = $this->db->prepare(
-            'INSERT INTO journal_entries (user_id, entry_type, scope, entry_date, entry_month, title, content, is_significant)
-             VALUES (:uid, :etype, :scope, :edate, :emonth, :title, :content, :sig)'
+            'INSERT INTO journal_entries (user_id, entry_type, scope, entry_date, end_date, entry_month, title, content, is_significant)
+             VALUES (:uid, :etype, :scope, :edate, :eend, :emonth, :title, :content, :sig)'
         );
         $stmt->execute([
             ':uid'     => $userId,
             ':etype'   => $entryType,
             ':scope'   => $scope,
             ':edate'   => $entryDate,
+            ':eend'    => $endDate,
             ':emonth'  => $entryMonth,
             ':title'   => $title,
             ':content' => $content,
@@ -179,16 +209,20 @@ class JournalService
         $entryMonth = !empty($input['entry_month']) && Validator::isValidMonth($input['entry_month'])
             ? $input['entry_month']
             : ($entryDate ? substr($entryDate, 0, 7) : $existing['entry_month']);
+        $endDate = array_key_exists('end_date', $input)
+            ? $this->resolveEndDate($input['end_date'], $entryDate)
+            : ($existing['end_date'] !== null && $entryDate !== null && $existing['end_date'] > $entryDate ? $existing['end_date'] : null);
         $content = array_key_exists('content', $input) ? Validator::nullableStr($input['content'], 5000) : $existing['content'];
         $isSignificant = array_key_exists('is_significant', $input) ? (!empty($input['is_significant']) ? 1 : 0) : (int)$existing['is_significant'];
 
         $upd = $this->db->prepare(
-            'UPDATE journal_entries SET title = :title, entry_date = :edate, entry_month = :emonth, content = :content, is_significant = :sig
+            'UPDATE journal_entries SET title = :title, entry_date = :edate, end_date = :eend, entry_month = :emonth, content = :content, is_significant = :sig
              WHERE id = :id AND user_id = :uid'
         );
         $upd->execute([
             ':title'   => $title,
             ':edate'   => $entryDate,
+            ':eend'    => $endDate,
             ':emonth'  => $entryMonth,
             ':content' => $content,
             ':sig'     => $isSignificant,
@@ -198,6 +232,50 @@ class JournalService
 
         $chk->execute([':id' => $entryId, ':uid' => $userId]);
         return $chk->fetch();
+    }
+
+    /**
+     * An end date is optional. It must be a real date on or after the start date;
+     * an end date equal to the start date is just a single-day entry.
+     */
+    private function resolveEndDate($raw, ?string $startDate): ?string
+    {
+        if ($raw === null || $raw === '') {
+            return null;
+        }
+        if (!is_string($raw) || !Validator::isValidDate($raw)) {
+            Response::error('The end date is not a valid date.', 422);
+        }
+        if ($startDate === null) {
+            Response::error('An end date needs a start date.', 422);
+        }
+        if ($raw < $startDate) {
+            Response::error('The end date cannot be before the start date.', 422);
+        }
+        return $raw === $startDate ? null : $raw;
+    }
+
+    /** Remembers which of a day's events to show on the monthly calendar. */
+    public function setHeadline(int $userId, string $date, int $entryId): array
+    {
+        if (!Validator::isValidDate($date)) {
+            Response::error('Invalid date.', 422);
+        }
+        $chk = $this->db->prepare(
+            'SELECT id FROM journal_entries
+             WHERE id = :id AND user_id = :uid AND deleted_at IS NULL
+               AND entry_date <= :d1 AND COALESCE(end_date, entry_date) >= :d2 LIMIT 1'
+        );
+        $chk->execute([':id' => $entryId, ':uid' => $userId, ':d1' => $date, ':d2' => $date]);
+        if (!$chk->fetch()) {
+            Response::error('That entry is not on this day.', 404);
+        }
+        $stmt = $this->db->prepare(
+            'INSERT INTO day_headlines (user_id, day, entry_id) VALUES (:uid, :d, :eid)
+             ON DUPLICATE KEY UPDATE entry_id = VALUES(entry_id)'
+        );
+        $stmt->execute([':uid' => $userId, ':d' => $date, ':eid' => $entryId]);
+        return ['date' => $date, 'entry_id' => $entryId];
     }
 
     public function deleteEntry(int $userId, int $entryId): void

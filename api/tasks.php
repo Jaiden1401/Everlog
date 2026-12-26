@@ -64,9 +64,13 @@ try {
             break;
         case 'migrate':
             $occId = Validator::positiveInt($body['occurrence_id'] ?? null);
-            $toDate = (string)($body['to_date'] ?? '');
             if (!$occId) $app->sendError('Valid occurrence_id is required.', 422);
-            $app->sendSuccess($service->migrateOccurrence($userId, $occId, $toDate));
+            $app->sendSuccess($service->migrateOccurrence(
+                $userId,
+                $occId,
+                isset($body['to_date']) ? (string)$body['to_date'] : null,
+                isset($body['to_month']) ? (string)$body['to_month'] : null
+            ));
             break;
         case 'schedule_monthly':
             $taskId = Validator::positiveInt($body['task_id'] ?? null);
@@ -81,6 +85,11 @@ try {
             break;
         case 'create_recurrence':
             $app->sendSuccess(['recurrence' => $service->createRecurrenceRule($userId, $body)], 201);
+            break;
+        case 'make_recurring':
+            $taskId = Validator::positiveInt($body['task_id'] ?? null);
+            if (!$taskId) $app->sendError('Valid task_id is required.', 422);
+            $app->sendSuccess(['task' => $service->makeTaskRecurring($userId, $taskId, $body)]);
             break;
         case 'update_recurrence':
             $ruleId = Validator::positiveInt($body['rule_id'] ?? null);

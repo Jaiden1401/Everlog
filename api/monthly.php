@@ -37,6 +37,12 @@ try {
     $body = $app->getJsonBody();
     $action = $_GET['action'] ?? ($body['action'] ?? '');
 
+    if ($method === 'POST' && $action === 'set_headline') {
+        $entryId = Validator::positiveInt($body['entry_id'] ?? null);
+        if (!$entryId) $app->sendError('Valid entry_id is required.', 422);
+        $app->sendSuccess($service->setHeadline($userId, (string)($body['date'] ?? ''), $entryId));
+    }
+
     if ($method === 'POST' && $action === 'save_reflection') {
         $month = (string)($body['month'] ?? \Everlog\Core\Clock::month());
         $app->sendSuccess(['reflection' => $service->saveReflection($userId, $month, $body)]);

@@ -2,7 +2,7 @@ import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
 import { renderTaskRow } from '../components/taskItem.js';
 import {
-    escapeHtml, formatDisplayDate, formatMonthTitle, formatShortDate, getGreeting,
+    escapeHtml, formatDisplayDate, formatMonthTitle, formatRange, getGreeting,
     startLoading, showToast, todayStr,
 } from '../utils.js';
 
@@ -86,7 +86,7 @@ export async function renderDashboardView(container, navigate) {
             ? `<ul class="dash-list">${data.upcoming_events.map(ev => `
                 <li><span class="bujo-sym">○</span>
                     <span class="flex-grow-1">${escapeHtml(ev.title)}</span>
-                    <span class="text-muted-journal small">${escapeHtml(ev.entry_date ? formatShortDate(ev.entry_date) : formatMonthTitle(ev.entry_month))}</span>
+                    <span class="text-muted-journal small">${escapeHtml(ev.entry_date ? formatRange(ev.entry_date, ev.end_date) : formatMonthTitle(ev.entry_month))}</span>
                 </li>`).join('')}</ul>`
             : `<div class="dash-empty">Nothing coming up.</div>`;
 

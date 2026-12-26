@@ -1,7 +1,7 @@
 import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
 import { renderTaskRow } from '../components/taskItem.js';
-import { addMonths, currentMonthStr, escapeHtml, formatMonthTitle, emptyHtml, showToast, todayStr, startLoading } from '../utils.js';
+import { addMonths, bujoSymbol, currentMonthStr, escapeHtml, formatDisplayDate, formatMonthTitle, formatRange, emptyHtml, showToast, todayStr, startLoading } from '../utils.js';
 
 export async function renderMonthlyView(container, navigate) {
     const month = appState.currentMonth || currentMonthStr();
@@ -18,25 +18,34 @@ export async function renderMonthlyView(container, navigate) {
         const daysInMonth = new Date(year, mon, 0).getDate();
         const today = todayStr();
 
-        // Map events by date
-        const eventsByDate = {};
-        (data.events || []).forEach(ev => {
-            if (ev.entry_date) {
-                eventsByDate[ev.entry_date] = eventsByDate[ev.entry_date] || [];
-                eventsByDate[ev.entry_date].push(ev);
-            }
-        });
+        const events = data.events || [];
+        const headlines = data.headlines || {};
         const activeSet = new Set(data.active_dates || []);
         const habits = habitsData.habits || [];
+
+        // An event that spans several days shows on each of them.
+        const eventsOn = (dStr) => events.filter(ev => ev.entry_date && ev.entry_date <= dStr && (ev.end_date || ev.entry_date) >= dStr);
+        const undated = events.filter(ev => !ev.entry_date);
+
+        // The day's headline: the one you picked, otherwise events before notes, and ones starting that day first.
+        const pickHeadline = (dStr, evs) => {
+            const chosen = evs.find(ev => Number(ev.id) === Number(headlines[dStr]));
+            if (chosen) return chosen;
+            return [...evs].sort((a, b) =>
+                (a.entry_type === 'event' ? 0 : 1) - (b.entry_type === 'event' ? 0 : 1)
+                || (a.entry_date === dStr ? 0 : 1) - (b.entry_date === dStr ? 0 : 1)
+                || a.id - b.id)[0];
+        };
 
         let calendarRowsHtml = '';
         for (let day = 1; day <= daysInMonth; day++) {
             const dStr = `${month}-${String(day).padStart(2, '0')}`;
             const dt = new Date(dStr + 'T12:00:00');
             const wd = dt.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 2);
-            const dayEvents = eventsByDate[dStr] || [];
+            const dayEvents = eventsOn(dStr);
             const hasEntries = activeSet.has(dStr);
             const isToday = dStr === today;
+            const headline = dayEvents.length ? pickHeadline(dStr, dayEvents) : null;
 
             const habitDots = habits.slice(0, 6).map(h => {
                 const l = h.logs ? h.logs[dStr] : null;
@@ -44,12 +53,21 @@ export async function renderMonthlyView(container, navigate) {
                 return `<span class="habit-dot ${st}" title="${escapeHtml(h.name)}: ${st || 'unlogged'}"></span>`;
             }).join('');
 
+            let rangeCls = '';
+            if (headline && headline.end_date) {
+                rangeCls = 'in-range' + (headline.entry_date === dStr ? ' range-start' : '') + (headline.end_date === dStr ? ' range-end' : '');
+            }
+
             calendarRowsHtml += `
-                <div class="month-day-row ${isToday ? 'is-today' : ''}" data-open-date="${dStr}">
+                <div class="month-day-row ${isToday ? 'is-today' : ''} ${rangeCls}" data-open-date="${dStr}">
                     <div class="month-day-num">${String(day).padStart(2, '0')} <span class="text-muted-journal" style="font-size:0.72rem;">${wd}</span></div>
-                    <div class="small text-truncate">
-                        ${dayEvents.map(ev => `<span class="me-2">○ ${escapeHtml(ev.title)}</span>`).join('')}
-                        ${dayEvents.length === 0 && hasEntries ? `<span class="text-muted-journal">• Entries recorded</span>` : ''}
+                    <div class="d-flex align-items-center gap-1 min-w-0">
+                        <div class="small text-truncate">
+                            ${headline
+                                ? `<span class="me-1">${bujoSymbol(headline.entry_type)}</span>${escapeHtml(headline.title)}${headline.end_date ? ` <span class="range-chip">${escapeHtml(formatRange(headline.entry_date, headline.end_date))}</span>` : ''}`
+                                : (hasEntries ? '<span class="text-muted-journal" title="Something is recorded on this day">·</span>' : '')}
+                        </div>
+                        ${dayEvents.length > 1 ? `<button type="button" class="day-more" data-more="${dStr}" title="Choose which to show" aria-label="${dayEvents.length} entries on this day, choose which to show">+${dayEvents.length - 1}</button>` : ''}
                     </div>
                     <div class="d-flex align-items-center gap-1">${habitDots}</div>
                 </div>
@@ -79,6 +97,7 @@ export async function renderMonthlyView(container, navigate) {
                             <h3 class="journal-card-title">Monthly Calendar</h3>
                             <span class="small text-muted-journal">Tap a day to open</span>
                         </div>
+                        ${undated.length ? `<div class="small text-muted-journal mb-2">No fixed day: ${undated.map(ev => escapeHtml(ev.title)).join(' · ')}</div>` : ''}
                         <div>${calendarRowsHtml}</div>
                     </div>
                 </div>
@@ -118,6 +137,11 @@ export async function renderMonthlyView(container, navigate) {
                             </div>
                             <div class="col-auto">
                                 <input type="date" id="monthlyTaskDue" class="form-control form-control-sm journal-input" title="Optional due date">
+                            </div>
+                            <div class="col-auto d-flex align-items-center">
+                                <label class="form-check-label small text-muted-journal d-flex align-items-center gap-1" title="Repeat every month">
+                                    <input type="checkbox" class="form-check-input m-0" id="monthlyTaskRepeat"><i class="bi bi-arrow-repeat"></i>
+                                </label>
                             </div>
                             <div class="col-auto">
                                 <button type="submit" class="btn btn-sm btn-accent">Add</button>
@@ -183,6 +207,16 @@ export async function renderMonthlyView(container, navigate) {
             });
         });
 
+        // Several entries on a day: choose which one the calendar shows
+        container.querySelectorAll('.day-more').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const dStr = btn.dataset.more;
+                const evs = eventsOn(dStr);
+                openHeadlinePicker(dStr, evs, pickHeadline(dStr, evs), reload);
+            });
+        });
+
         // Add Monthly Goal shortcut
         document.getElementById('addMonthlyGoalBtn').addEventListener('click', () => navigate('goals'));
 
@@ -190,7 +224,8 @@ export async function renderMonthlyView(container, navigate) {
         document.getElementById('monthlyTaskForm').addEventListener('submit', async (e) => {
             e.preventDefault();
             try {
-                await apiRequest('tasks.php', {
+                const dueVal = document.getElementById('monthlyTaskDue').value || null;
+                const created = await apiRequest('tasks.php', {
                     method: 'POST',
                     body: {
                         action: 'create',
@@ -198,9 +233,16 @@ export async function renderMonthlyView(container, navigate) {
                         priority: document.getElementById('monthlyTaskPrio').value,
                         origin_type: 'monthly',
                         origin_month: month,
-                        due_date: document.getElementById('monthlyTaskDue').value || null,
+                        due_date: dueVal,
                     },
                 });
+                if (document.getElementById('monthlyTaskRepeat').checked && created.task) {
+                    await apiRequest('tasks.php', {
+                        method: 'POST',
+                        body: { action: 'make_recurring', task_id: created.task.id, frequency: 'monthly', interval_value: 1, due_day: dueVal ? Number(dueVal.slice(8, 10)) : null },
+                    });
+                    showToast('Added. It will repeat every month.');
+                }
                 reload();
             } catch (err) {
                 showToast(err.message, true);
@@ -288,6 +330,38 @@ function openScheduleModal(taskId, month, onDone) {
         } catch (err) {
             showToast(err.message, true);
         }
+    });
+    modal.show();
+}
+
+function openHeadlinePicker(dStr, evs, current, onDone) {
+    const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('appModal'));
+    document.getElementById('appModalTitle').textContent = formatDisplayDate(dStr);
+    const body = document.getElementById('appModalBody');
+    body.innerHTML = `
+        <p class="small text-muted-journal mb-3">Pick the one the calendar should show for this day. They all stay on the day's page.</p>
+        <div class="headline-list">
+            ${evs.map(ev => `
+                <button type="button" class="headline-option ${Number(ev.id) === Number(current.id) ? 'active' : ''}" data-id="${ev.id}">
+                    <span class="bujo-sym">${bujoSymbol(ev.entry_type)}</span>
+                    <span class="flex-grow-1 text-start">
+                        <span class="d-block">${escapeHtml(ev.title)}</span>
+                        ${ev.end_date ? `<span class="d-block small text-muted-journal">${escapeHtml(formatRange(ev.entry_date, ev.end_date))}</span>` : ''}
+                    </span>
+                    <i class="bi bi-check2 headline-check"></i>
+                </button>`).join('')}
+        </div>
+    `;
+    body.querySelectorAll('.headline-option').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            try {
+                await apiRequest('monthly.php', { method: 'POST', body: { action: 'set_headline', date: dStr, entry_id: Number(btn.dataset.id) } });
+                modal.hide();
+                onDone();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
     });
     modal.show();
 }

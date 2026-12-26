@@ -32,7 +32,11 @@ try {
 
     if ($method === 'GET') {
         $year = isset($_GET['year']) ? (int)$_GET['year'] : \Everlog\Core\Clock::year();
-        $app->sendSuccess(['year' => $year, 'events' => $service->getFutureLog($userId, $year)]);
+        $app->sendSuccess([
+            'year'   => $year,
+            'events' => $service->getFutureLog($userId, $year),
+            'tasks'  => $app->tasks()->getPlannedMonthlyTasks($userId, $year),
+        ]);
     }
 
     $app->verifyCsrf();

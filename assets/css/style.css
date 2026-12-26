@@ -1017,3 +1017,48 @@ details.edit-details > summary::-webkit-details-marker { display: none; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* ==================== Phase 2: calendar ranges, headline picker ==================== */
+.month-day-row.in-range { border-left: 2px solid var(--accent); padding-left: 0.5rem; }
+.month-day-row.range-start { border-top-left-radius: 6px; }
+.month-day-row.range-end { border-bottom-left-radius: 6px; }
+.range-chip {
+    font-size: 0.68rem;
+    color: var(--text-muted);
+    border: 1px solid var(--border-subtle);
+    border-radius: 999px;
+    padding: 0 0.4rem;
+    margin-left: 0.25rem;
+    white-space: nowrap;
+}
+.day-more {
+    flex-shrink: 0;
+    background: var(--accent-soft);
+    color: var(--accent);
+    border: none;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 0.1rem 0.5rem;
+    min-height: 24px;
+}
+.day-more:hover { background: var(--accent); color: #0b0d0c; }
+.headline-list { display: flex; flex-direction: column; gap: 0.4rem; }
+.headline-option {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    width: 100%;
+    background: var(--bg-base);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    color: var(--text-primary);
+    padding: 0.65rem 0.75rem;
+    min-height: 48px;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.headline-option:hover { border-color: var(--border-strong); }
+.headline-option .headline-check { opacity: 0; color: var(--accent); }
+.headline-option.active { border-color: var(--accent); background: var(--accent-soft); }
+.headline-option.active .headline-check { opacity: 1; }
+.migrate-block .dash-subhead { margin-bottom: 0.5rem; }

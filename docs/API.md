@@ -22,7 +22,7 @@ All mutating (`POST`/`PUT`) requests require a valid session cookie and `X-CSRF-
 - **`api/tasks.php`**
   - `GET ?action=history&task_id=ID` — Returns task details, all occurrences, and `task_history`.
   - `GET ?action=recurrences` — Lists recurring task rules.
-  - `POST` (`action`: `create` | `toggle` | `migrate` | `schedule_monthly` | `update` (title, notes, priority, `due_date`) | `create_recurrence` | `update_recurrence` | `recurrence_status`).
+  - `POST` (`action`: `create` | `toggle` | `migrate` (`occurrence_id` plus `to_date` **or** `to_month`) | `schedule_monthly` | `update` (title, notes, priority, `due_date`) | `make_recurring` (`task_id`, `frequency` monthly/yearly, `interval_value`, optional `due_day`) | `create_recurrence` (`target`: `daily_page` or `monthly_list`) | `update_recurrence` | `recurrence_status`).
 - **`api/goals.php`**
   - `GET` (optional `id`, `goal_type`, `year`, `month`) — Lists goals or returns a single goal with milestones and `goal_updates`.
   - `POST` (`action`: `create` | `update` (incl. `target_year`, `target_month`, `target_date`, `target_timeframe`) | `add_milestone` | `update_milestone` | `toggle_milestone`).
@@ -45,3 +45,12 @@ All mutating (`POST`/`PUT`) requests require a valid session cookie and `X-CSRF-
 
 ### Dates and timezones
 "Today" and "this month" are evaluated on the server in the signed-in user's timezone (Settings). Stored timestamps such as `completed_at` remain UTC.
+
+### Phase 2 additions
+- **Event date ranges:** `daily.php` / `future_log.php` `create_entry` and `update_entry` accept `end_date` (on or after the start date). A range shows on every day it covers, in every month it touches. `GET daily.php` returns entries that start on, or span, the requested day.
+- **`api/monthly.php`**
+  - `GET` now also returns `headlines` (`{ "YYYY-MM-DD": entry_id }`) and every event overlapping the month.
+  - `POST action=set_headline` `{ date, entry_id }` — chooses which entry the calendar shows on a day with several.
+- **`api/future_log.php` `GET`** also returns `tasks`: open monthly-list tasks planned for months after the current one.
+- **Migrating to a month:** `tasks.php action=migrate` with `to_month=YYYY-MM` moves the entry to that month's task list (months ahead appear in the Future Log). The original is kept, marked migrated and linked.
+- **Recurring monthly-list tasks** are generated when their month is opened (up to two months ahead). Each month is its own task with its own completion; a month you delete is not recreated.

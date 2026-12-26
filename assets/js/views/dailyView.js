@@ -3,7 +3,7 @@ import { appState } from '../state.js';
 import { renderTaskRow } from '../components/taskItem.js';
 import { bindRowMenu, menuButtonHtml, softDelete } from '../components/actions.js';
 import { openEntryEditor } from '../components/entryEditor.js';
-import { addDays, bujoSymbol, escapeHtml, formatDisplayDate, emptyHtml, showToast, todayStr, startLoading } from '../utils.js';
+import { addDays, bujoSymbol, escapeHtml, formatDisplayDate, formatRange, emptyHtml, showToast, todayStr, startLoading } from '../utils.js';
 
 export async function renderDailyView(container) {
     const date = appState.currentDate || todayStr();
@@ -184,6 +184,7 @@ export async function renderDailyView(container) {
                     <span class="bujo-bullet-btn"><span class="bujo-sym">${bujoSymbol(ev.entry_type)}</span></span>
                     <div class="bujo-text">
                         <div class="bujo-title">${escapeHtml(ev.title)}</div>
+                        ${ev.end_date ? `<div class="bujo-meta"><span class="tag-pill"><i class="bi bi-calendar-range"></i> ${escapeHtml(formatRange(ev.entry_date, ev.end_date))}</span><span>Day ${dayNumber(ev.entry_date, date)} of ${dayNumber(ev.entry_date, ev.end_date)}</span></div>` : ''}
                         ${ev.content ? `<div class="small text-muted-journal">${escapeHtml(ev.content)}</div>` : ''}
                     </div>
                     ${menuButtonHtml('Entry actions')}
@@ -198,4 +199,10 @@ export async function renderDailyView(container) {
     } catch (err) {
         container.innerHTML = `<div class="alert-journal">${escapeHtml(err.message)}</div>`;
     }
+}
+
+/** 1-based day number of `date` within a range that starts on `start`. */
+function dayNumber(start, date) {
+    const ms = new Date(date + 'T12:00:00') - new Date(start + 'T12:00:00');
+    return Math.round(ms / 86400000) + 1;
 }
