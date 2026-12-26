@@ -39,6 +39,9 @@ try {
             }
             $app->sendSuccess(['task' => $service->getTaskDetails($userId, $taskId)]);
         }
+        if ($action === 'open') {
+            $app->sendSuccess(['tasks' => $service->getOpenTasks($userId), 'overdue_count' => $service->countOverdue($userId)]);
+        }
         if ($action === 'recurrences') {
             $app->sendSuccess(['recurrences' => $service->listRecurrenceRules($userId)]);
         }

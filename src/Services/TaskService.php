@@ -112,6 +112,47 @@ class TaskService
         return $stmt->fetchAll();
     }
 
+    /**
+     * Every task that is still open, wherever it lives: on a day's page or on a month's list.
+     * A monthly task that already has an open day booked shows once, as that day.
+     */
+    public function getOpenTasks(int $userId): array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT o.id AS occurrence_id, o.task_id, o.occurrence_type, o.occurrence_date, o.occurrence_month,
+                    o.status AS occurrence_status, o.completed_at AS occurrence_completed_at,
+                    t.title, t.notes, t.priority, t.origin_type, t.origin_date, t.origin_month, t.due_date,
+                    t.recurrence_rule_id, t.status AS task_status, t.created_at
+             FROM task_occurrences o
+             INNER JOIN tasks t ON t.id = o.task_id
+             WHERE o.user_id = :uid AND o.status = "open" AND t.status = "open" AND t.deleted_at IS NULL
+               AND (o.occurrence_type = "daily"
+                    OR NOT EXISTS (SELECT 1 FROM task_occurrences d
+                                   WHERE d.task_id = t.id AND d.occurrence_type = "daily" AND d.status = "open"))
+             ORDER BY COALESCE(o.occurrence_date, CONCAT(o.occurrence_month, "-01")) ASC,
+                      FIELD(t.priority, "high", "medium", "low"), o.id ASC
+             LIMIT 600'
+        );
+        $stmt->execute([':uid' => $userId]);
+        return $stmt->fetchAll();
+    }
+
+    /** How many open tasks are behind you: earlier days, or earlier months' lists. */
+    public function countOverdue(int $userId): int
+    {
+        $stmt = $this->db->prepare(
+            'SELECT COUNT(DISTINCT t.id) FROM task_occurrences o
+             INNER JOIN tasks t ON t.id = o.task_id
+             WHERE o.user_id = :uid AND o.status = "open" AND t.status = "open" AND t.deleted_at IS NULL
+               AND ((o.occurrence_type = "daily" AND o.occurrence_date < :today)
+                    OR (o.occurrence_type = "monthly" AND o.occurrence_month < :month
+                        AND NOT EXISTS (SELECT 1 FROM task_occurrences d
+                                        WHERE d.task_id = t.id AND d.occurrence_type = "daily" AND d.status = "open")))'
+        );
+        $stmt->execute([':uid' => $userId, ':today' => Clock::today(), ':month' => Clock::month()]);
+        return (int)$stmt->fetchColumn();
+    }
+
     public function getMonthlyTasks(int $userId, string $month): array
     {
         if (!Validator::isValidMonth($month)) {

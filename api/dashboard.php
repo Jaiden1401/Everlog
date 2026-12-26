@@ -61,6 +61,7 @@ try {
         $pool = $thoughts;
     }
     $featuredThought = $pool ? $pool[abs(crc32($date)) % count($pool)] : null;
+    $overdueCount = $app->tasks()->countOverdue($userId);
     $inboxCount = $app->thoughts()->inboxCount($userId);
     $onThisDay = $app->search()->onThisDay($userId, $date, 5);
 
@@ -80,6 +81,7 @@ try {
         'upcoming_events'  => $upcomingEvents,
         'featured_thought' => $featuredThought,
         'inbox_count'      => $inboxCount,
+        'overdue_count'    => $overdueCount,
         'on_this_day'      => $onThisDay,
     ]);
 } catch (\Throwable $e) {

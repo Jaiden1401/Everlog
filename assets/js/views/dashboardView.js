@@ -1,7 +1,7 @@
 import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
 import { renderTaskRow } from '../components/taskItem.js';
-import { setInboxBadge } from '../components/navigation.js';
+import { setInboxBadge, setOverdueBadge } from '../components/navigation.js';
 import { habitIconHtml, habitColor } from '../components/habitIcon.js';
 import { openAppModal } from '../components/actions.js';
 import {
@@ -54,6 +54,8 @@ export async function renderDashboardView(container, navigate) {
         else summaryBits.push(openTasks === 0 ? 'Everything done' : `${openTasks} to do`);
         if (habits.length) summaryBits.push(habitsLeft === 0 ? 'habits logged' : `${habitsLeft} habit${habitsLeft === 1 ? '' : 's'} to log`);
 
+        if (Number(data.overdue_count || 0)) summaryBits.push(`${data.overdue_count} still open from before`);
+
         const totalMonthly = data.monthly.all_tasks_count || 0;
         const doneMonthly = data.monthly.done_tasks_count || 0;
         const monthPct = totalMonthly > 0 ? Math.round((doneMonthly / totalMonthly) * 100) : 0;
@@ -102,6 +104,9 @@ export async function renderDashboardView(container, navigate) {
                </button>`
             : `<div class="dash-empty">Thoughts you capture will resurface here.</div>`;
 
+        const overdueCount = Number(data.overdue_count || 0);
+        setOverdueBadge(overdueCount);
+        const overdueBody = `<div class="small">${overdueCount} task${overdueCount === 1 ? '' : 's'} from earlier days or months ${overdueCount === 1 ? 'is' : 'are'} still open. Finish, move or let go of ${overdueCount === 1 ? 'it' : 'them'}.</div>`;
         const inboxCount = Number(data.inbox_count || 0);
         setInboxBadge(inboxCount);
         const inboxBody = inboxCount
@@ -149,6 +154,7 @@ export async function renderDashboardView(container, navigate) {
                         ${section('month', `${formatMonthTitle(data.month)}`, monthBody, { link: 'monthly', linkLabel: 'Open', collapsed: collapsed.has('month') })}
                         ${section('events', 'Coming up', eventsBody, { link: 'future', linkLabel: 'Future log', collapsed: collapsed.has('events') })}
                         ${section('goals', 'Goals', goalsBody, { link: 'goals', linkLabel: 'All goals', collapsed: collapsed.has('goals') })}
+                        ${overdueCount ? section('overdue', 'Still open from before', overdueBody, { link: 'open', linkLabel: 'Review', collapsed: false, count: overdueCount }) : ''}
                         ${inboxCount ? section('inbox', 'Inbox', inboxBody, { link: 'inbox', linkLabel: 'File them', collapsed: false, count: inboxCount }) : ''}
                         ${section('thought', 'A thought to remember', thoughtBody, { link: 'thoughts', linkLabel: 'All thoughts', collapsed: collapsed.has('thought') })}
                         ${otd.length ? section('otd', 'On this day', otdBody, { collapsed: collapsed.has('otd') }) : ''}

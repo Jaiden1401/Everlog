@@ -69,3 +69,6 @@ All mutating (`POST`/`PUT`) requests require a valid session cookie and `X-CSRF-
 
 ### Design pass
 - `habits.php` create/update accept `icon` (emoji or `bi-…`) and `color` (`#rrggbb`); habits in every response carry both. `dashboard.php` now picks the featured thought from favourites (otherwise any), steady for the day.
+
+### Open tasks
+- `tasks.php?action=open` returns every open task (daily and monthly occurrences, a monthly task with an open booked day appears once, as that day) plus `overdue_count`. `dashboard.php` also returns `overdue_count`.

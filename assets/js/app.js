@@ -6,6 +6,7 @@ import { initSearch } from './components/search.js';
 import { initTags } from './components/tags.js';
 import { initPickers } from './components/pickers.js';
 import { applyTheme } from './theme.js';
+import { renderOpenTasksView } from './views/openTasksView.js';
 import { renderInboxView } from './views/inboxView.js';
 import { renderProgressView } from './views/progressView.js';
 import { renderDashboardView } from './views/dashboardView.js';
@@ -30,6 +31,7 @@ const VIEW_TITLES = {
     goals: 'Goals',
     habits: 'Habits',
     thoughts: 'Quick Thoughts',
+    open: 'Open tasks',
     inbox: 'Inbox',
     progress: 'Progress',
     archive: 'Journal Archive',
@@ -199,6 +201,9 @@ function renderView(view) {
             break;
         case 'thoughts':
             renderThoughtsView(container);
+            break;
+        case 'open':
+            renderOpenTasksView(container);
             break;
         case 'inbox':
             renderInboxView(container);

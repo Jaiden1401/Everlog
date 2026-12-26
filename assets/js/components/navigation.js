@@ -69,3 +69,11 @@ export function setInboxBadge(count) {
     el.textContent = String(count);
     el.classList.toggle('d-none', !count);
 }
+
+/** Shows how many open tasks are behind you (hidden when zero). */
+export function setOverdueBadge(count) {
+    const el = document.getElementById('openBadge');
+    if (!el) return;
+    el.textContent = String(count);
+    el.classList.toggle('d-none', !count);
+}
