@@ -40,6 +40,11 @@ try {
             if (!$hid) $app->sendError('Valid habit_id is required.', 422);
             $app->sendSuccess($service->history($userId, $hid));
         }
+        if ($getAction === 'year_logs') {
+            $hid = Validator::positiveInt($_GET['habit_id'] ?? null);
+            if (!$hid) $app->sendError('Valid habit_id is required.', 422);
+            $app->sendSuccess($service->yearLogs($userId, $hid, (int)($_GET['year'] ?? \Everlog\Core\Clock::year())));
+        }
         $month = $_GET['month'] ?? \Everlog\Core\Clock::month();
         $app->sendSuccess($service->getHabitsForMonth($userId, $month));
     }

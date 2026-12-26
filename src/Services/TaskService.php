@@ -48,8 +48,8 @@ class TaskService
         $this->db->beginTransaction();
         try {
             $stmt = $this->db->prepare(
-                'INSERT INTO tasks (user_id, title, notes, priority, origin_type, origin_date, origin_month, due_date, status)
-                 VALUES (:uid, :title, :notes, :prio, :otype, :odate, :omonth, :due, "open")'
+                'INSERT INTO tasks (user_id, title, notes, priority, origin_type, origin_date, origin_month, due_date, due_time, status)
+                 VALUES (:uid, :title, :notes, :prio, :otype, :odate, :omonth, :due, :dtime, "open")'
             );
             $stmt->execute([
                 ':uid'    => $userId,
@@ -60,6 +60,7 @@ class TaskService
                 ':odate'  => $originDate,
                 ':omonth' => $originMonth,
                 ':due'    => $dueDate,
+                ':dtime'  => Validator::nullableTime($input['due_time'] ?? null),
             ]);
             $taskId = (int)$this->db->lastInsertId();
 
@@ -100,7 +101,7 @@ class TaskService
             'SELECT o.id AS occurrence_id, o.task_id, o.occurrence_type, o.occurrence_date, o.occurrence_month,
                     o.status AS occurrence_status, o.migrated_to_occurrence_id, o.completed_at AS occurrence_completed_at,
                     o.sort_order,
-                    t.title, t.notes, t.priority, t.origin_type, t.origin_date, t.origin_month, t.due_date,
+                    t.title, t.notes, t.priority, t.origin_type, t.origin_date, t.origin_month, t.due_date, t.due_time,
                     t.recurrence_rule_id, t.status AS task_status, t.created_at,
                     (SELECT COUNT(*) FROM task_occurrences mo
                      WHERE mo.task_id = t.id AND mo.occurrence_type = "monthly" AND mo.status != "migrated") AS has_monthly
@@ -108,7 +109,7 @@ class TaskService
              INNER JOIN tasks t ON t.id = o.task_id
              WHERE o.user_id = :uid AND o.occurrence_date = :odate AND o.occurrence_type = "daily"
                AND t.deleted_at IS NULL
-             ORDER BY FIELD(t.priority, "high", "medium", "low"), o.sort_order ASC, o.id ASC'
+             ORDER BY t.due_time IS NULL, t.due_time ASC, FIELD(t.priority, "high", "medium", "low"), o.sort_order ASC, o.id ASC'
         );
         $stmt->execute([':uid' => $userId, ':odate' => $date]);
         return $stmt->fetchAll();
@@ -123,7 +124,7 @@ class TaskService
         $stmt = $this->db->prepare(
             'SELECT o.id AS occurrence_id, o.task_id, o.occurrence_type, o.occurrence_date, o.occurrence_month,
                     o.status AS occurrence_status, o.completed_at AS occurrence_completed_at,
-                    t.title, t.notes, t.priority, t.origin_type, t.origin_date, t.origin_month, t.due_date,
+                    t.title, t.notes, t.priority, t.origin_type, t.origin_date, t.origin_month, t.due_date, t.due_time,
                     t.recurrence_rule_id, t.status AS task_status, t.created_at,
                     (SELECT COUNT(*) FROM task_occurrences mo
                      WHERE mo.task_id = t.id AND mo.occurrence_type = "monthly" AND mo.status != "migrated") AS has_monthly
@@ -169,7 +170,7 @@ class TaskService
         $stmt = $this->db->prepare(
             'SELECT o.id AS occurrence_id, o.task_id, o.occurrence_type, o.occurrence_month,
                     o.status AS occurrence_status, o.completed_at AS occurrence_completed_at,
-                    t.title, t.notes, t.priority, t.origin_type, t.origin_date, t.origin_month, t.due_date,
+                    t.title, t.notes, t.priority, t.origin_type, t.origin_date, t.origin_month, t.due_date, t.due_time,
                     t.recurrence_rule_id, t.status AS task_status, t.created_at,
                     (SELECT MIN(d.occurrence_date) FROM task_occurrences d
                      WHERE d.task_id = t.id AND d.occurrence_type = "daily" AND d.status = "open") AS scheduled_date,
@@ -448,10 +449,12 @@ class TaskService
                 : null;
         }
 
+        $dueTime = array_key_exists('due_time', $input) ? Validator::nullableTime($input['due_time']) : $task['due_time'];
+
         $this->db->beginTransaction();
         try {
             $stmt = $this->db->prepare(
-                'UPDATE tasks SET title = :title, notes = :notes, priority = :prio, due_date = :due
+                'UPDATE tasks SET title = :title, notes = :notes, priority = :prio, due_date = :due, due_time = :dtime
                  WHERE id = :tid AND user_id = :uid'
             );
             $stmt->execute([
@@ -459,6 +462,7 @@ class TaskService
                 ':notes' => $notes,
                 ':prio'  => $priority,
                 ':due'   => $dueDate,
+                ':dtime' => $dueTime,
                 ':tid'   => $taskId,
                 ':uid'   => $userId,
             ]);
@@ -480,6 +484,7 @@ class TaskService
             if ($title !== $task['title']) $changes[] = 'title';
             if ($priority !== $task['priority']) $changes[] = 'priority';
             if ($dueDate !== $task['due_date']) $changes[] = 'due date';
+            if ($dueTime !== $task['due_time']) $changes[] = 'time';
             if ($notes !== $task['notes']) $changes[] = 'notes';
             $this->addHistory(
                 $userId, $taskId, 'edited', null, null, null, null,
@@ -717,7 +722,7 @@ class TaskService
         $stmt = $this->db->prepare(
             'SELECT o.id AS occurrence_id, o.task_id, o.occurrence_type, o.occurrence_month,
                     o.status AS occurrence_status, o.completed_at AS occurrence_completed_at,
-                    t.title, t.notes, t.priority, t.origin_type, t.origin_date, t.origin_month, t.due_date,
+                    t.title, t.notes, t.priority, t.origin_type, t.origin_date, t.origin_month, t.due_date, t.due_time,
                     t.recurrence_rule_id, t.status AS task_status, t.created_at
              FROM task_occurrences o
              INNER JOIN tasks t ON t.id = o.task_id

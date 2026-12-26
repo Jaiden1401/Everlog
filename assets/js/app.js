@@ -9,6 +9,7 @@ import { applyTheme } from './theme.js';
 import { renderOpenTasksView } from './views/openTasksView.js';
 import { renderInboxView } from './views/inboxView.js';
 import { renderProgressView } from './views/progressView.js';
+import { renderReviewView } from './views/reviewView.js';
 import { renderDashboardView } from './views/dashboardView.js';
 import { renderDailyView } from './views/dailyView.js';
 import { renderMonthlyView } from './views/monthlyView.js';
@@ -32,6 +33,7 @@ const VIEW_TITLES = {
     habits: 'Habits',
     thoughts: 'Quick Thoughts',
     open: 'Still open',
+    review: 'Review',
     inbox: 'Inbox',
     progress: 'Progress',
     archive: 'Journal Archive',
@@ -163,6 +165,8 @@ export function refreshView() {
 
 export function navigate(view) {
     if (!VIEW_TITLES[view]) view = 'dashboard';
+    // Leaving the Review page forgets which period was open, so the menu link starts at "now".
+    if (view !== 'review') appState.review = { kind: appState.review.kind, key: null };
     appState.currentView = view;
     setActiveNav(view, VIEW_TITLES[view], 'Everlog');
 
@@ -204,6 +208,9 @@ function renderView(view) {
             break;
         case 'open':
             renderOpenTasksView(container);
+            break;
+        case 'review':
+            renderReviewView(container, navigate);
             break;
         case 'inbox':
             renderInboxView(container);

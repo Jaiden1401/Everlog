@@ -79,6 +79,13 @@ export function openQuickAdd(type = 'task', preset = {}) {
 }
 
 function renderQuickAddFields() {
+    renderQuickAddFieldsInner();
+    // A caller can hand over some text (for example an Inbox thought) to start from.
+    const first = document.querySelector('#quickAddFields #qaTaskTitle, #quickAddFields #qaEventTitle, #quickAddFields #qaGoalTitle, #quickAddFields #qaHabitName');
+    if (first && currentPreset.title) first.value = currentPreset.title;
+}
+
+function renderQuickAddFieldsInner() {
     const container = document.getElementById('quickAddFields');
     const { date, month, year } = context();
 
@@ -98,6 +105,10 @@ function renderQuickAddFields() {
                 <label class="form-label small text-muted-journal" id="qaTaskDateLabel">Day</label>
                 <input type="date" id="qaTaskDate" class="form-control journal-input" value="${date}">
                 <div class="form-text small text-muted-journal" id="qaTaskDateHint"></div>
+            </div>
+            <div class="mb-3">
+                <label class="form-label small text-muted-journal">Time (optional)</label>
+                <input type="time" id="qaTaskTime" class="form-control journal-input">
             </div>
             <div class="mb-3 d-none" id="qaTaskRepeatWrap">
                 <label class="form-label small text-muted-journal">Repeat</label>
@@ -160,6 +171,22 @@ function renderQuickAddFields() {
                     <input type="date" id="qaEventEnd" class="form-control journal-input" min="${date}">
                 </div>
             </div>
+            <div class="row g-2 mb-3">
+                <div class="col-6">
+                    <label class="form-label small text-muted-journal">Time (optional)</label>
+                    <input type="time" id="qaEventTime" class="form-control journal-input">
+                </div>
+                <div class="col-6">
+                    <label class="form-label small text-muted-journal">Repeats</label>
+                    <select id="qaEventRepeat" class="form-select journal-input">
+                        <option value="none">Does not repeat</option>
+                        <option value="yearly">Every year</option>
+                        <option value="monthly">Every month</option>
+                        <option value="weekly">Every week</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-text small text-muted-journal mb-3 d-none" id="qaEventRepeatHint">Birthdays, anniversaries, bills. Repeats can't have an end date.</div>
             <div class="mb-3">
                 <label class="form-label small text-muted-journal">Record in</label>
                 <div>
@@ -179,6 +206,13 @@ function renderQuickAddFields() {
         startEl.addEventListener('change', () => {
             endEl.min = startEl.value;
             if (endEl.value && endEl.value < startEl.value) endEl.value = '';
+        });
+        const repeatEl = container.querySelector('#qaEventRepeat');
+        repeatEl.addEventListener('change', () => {
+            const on = repeatEl.value !== 'none';
+            container.querySelector('#qaEventRepeatHint').classList.toggle('d-none', !on);
+            if (on) endEl.value = '';
+            endEl.disabled = on;
         });
     } else if (currentQaType === 'note') {
         container.innerHTML = `
@@ -366,6 +400,7 @@ async function handleQuickAddSubmit(e) {
                     origin_date: scope === 'daily' ? (picked || date) : null,
                     origin_month: scope === 'daily' ? (picked || date).slice(0, 7) : month,
                     due_date: picked,
+                    due_time: document.getElementById('qaTaskTime').value || null,
                     notes: document.getElementById('qaTaskNotes').value.trim(),
                 },
             });
@@ -397,6 +432,8 @@ async function handleQuickAddSubmit(e) {
                     scope,
                     entry_date: d,
                     end_date: document.getElementById('qaEventEnd').value || null,
+                    entry_time: document.getElementById('qaEventTime').value || null,
+                    repeat_rule: document.getElementById('qaEventRepeat').value,
                     entry_month: d.slice(0, 7),
                     title: document.getElementById('qaEventTitle').value.trim(),
                     is_significant: document.getElementById('qaEventSignificant').checked ? 1 : 0,
@@ -464,6 +501,7 @@ async function handleQuickAddSubmit(e) {
         }
 
         qaModal.hide();
+        if (currentPreset.onSaved) { try { await currentPreset.onSaved(); } catch { /* the item itself was saved */ } }
         if (onSavedCallback) onSavedCallback();
     } catch (err) {
         showToast(err.message, true);

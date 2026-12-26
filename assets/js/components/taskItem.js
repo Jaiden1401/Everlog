@@ -1,6 +1,6 @@
 import { apiRequest } from '../api.js';
 import { bindRowMenu, menuButtonHtml, softDelete, cancelTask } from './actions.js';
-import { bujoSymbol, escapeHtml, formatShortDate, priorityBadge, showToast, addDays, addMonths, todayStr } from '../utils.js';
+import { bujoSymbol, escapeHtml, formatShortDate, timeChipHtml, priorityBadge, showToast, addDays, addMonths, todayStr } from '../utils.js';
 
 export function renderTaskRow(task, { onRefresh, showOrigin = true } = {}) {
     const status = task.occurrence_status || task.status || 'open';
@@ -13,6 +13,7 @@ export function renderTaskRow(task, { onRefresh, showOrigin = true } = {}) {
     row.className = 'bujo-row';
 
     const metaParts = [priorityBadge(task.priority)];
+    if (task.due_time) metaParts.push(timeChipHtml(task.due_time));
     if (task.due_date) {
         metaParts.push(`<span>Due ${escapeHtml(formatShortDate(task.due_date))}</span>`);
     }
@@ -258,6 +259,10 @@ export async function openTaskHistoryModal(taskId, onDone) {
                         <label class="form-label small text-muted-journal">Due date</label>
                         <input type="date" id="editTaskDue" class="form-control journal-input" value="${escapeHtml(t.due_date || '')}">
                     </div>
+                    <div class="col-6">
+                        <label class="form-label small text-muted-journal">Time (optional)</label>
+                        <input type="time" id="editTaskTime" class="form-control journal-input" value="${escapeHtml((t.due_time || '').slice(0, 5))}">
+                    </div>
                 </div>
                 <div class="mb-3">
                     <label class="form-label small text-muted-journal">Notes</label>
@@ -284,6 +289,7 @@ export async function openTaskHistoryModal(taskId, onDone) {
                         title: document.getElementById('editTaskTitle').value.trim(),
                         priority: document.getElementById('editTaskPrio').value,
                         due_date: document.getElementById('editTaskDue').value || null,
+                        due_time: document.getElementById('editTaskTime').value || null,
                         notes: document.getElementById('editTaskNotes').value.trim(),
                     },
                 });

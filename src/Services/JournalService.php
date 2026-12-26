@@ -28,14 +28,16 @@ class JournalService
         $tasks = $taskService->getDailyOccurrences($userId, $date);
 
         $stmt = $this->db->prepare(
-            'SELECT id, entry_type, scope, entry_date, end_date, entry_month, title, content, is_significant, cancelled_at, created_at
+            'SELECT id, entry_type, scope, entry_date, end_date, entry_time, repeat_rule, entry_month, title, content, is_significant, cancelled_at, created_at
              FROM journal_entries
              WHERE user_id = :uid AND deleted_at IS NULL
                AND (entry_date = :edate1 OR (entry_date < :edate2 AND end_date IS NOT NULL AND end_date >= :edate3))
-             ORDER BY entry_type ASC, entry_date ASC, id ASC'
+             ORDER BY entry_type ASC, entry_time IS NULL, entry_time ASC, entry_date ASC, id ASC'
         );
         $stmt->execute([':uid' => $userId, ':edate1' => $date, ':edate2' => $date, ':edate3' => $date]);
-        $entries = $stmt->fetchAll();
+        $repeats = new RepeatService();
+        $entries = array_merge($repeats->decorate($userId, $stmt->fetchAll()), $repeats->occurrencesBetween($userId, $date, $date));
+        usort($entries, static fn($a, $b) => [$a['entry_type'], $a['entry_time'] ?? '99', (int)$a['id']] <=> [$b['entry_type'], $b['entry_time'] ?? '99', (int)$b['id']]);
 
         $month = substr($date, 0, 7);
         $monthlyOpenTasks = $taskService->getMonthlyTasks($userId, $month);
@@ -48,6 +50,7 @@ class JournalService
             'date'                => $date,
             'tasks'               => $tasks,
             'entries'             => $entries,
+            'mood'                => $this->getMood($userId, $date),
             'unscheduled_monthly' => $unscheduledMonthly,
         ];
     }
@@ -63,7 +66,7 @@ class JournalService
 
         // Events & significant notes for this month (from daily, monthly, and future_log!)
         $eStmt = $this->db->prepare(
-            'SELECT id, entry_type, scope, entry_date, end_date, entry_month, title, content, is_significant, cancelled_at, created_at
+            'SELECT id, entry_type, scope, entry_date, end_date, entry_time, repeat_rule, entry_month, title, content, is_significant, cancelled_at, created_at
              FROM journal_entries
              WHERE user_id = :uid AND deleted_at IS NULL
                AND (scope IN ("monthly", "future_log") OR is_significant = 1)
@@ -76,7 +79,8 @@ class JournalService
         $monthStart = $month . '-01';
         $monthEnd = date('Y-m-t', strtotime($monthStart));
         $eStmt->execute([':uid' => $userId, ':emonth' => $month, ':mend' => $monthEnd, ':mstart' => $monthStart]);
-        $events = $eStmt->fetchAll();
+        $repeats = new RepeatService();
+        $events = array_merge($repeats->decorate($userId, $eStmt->fetchAll()), $repeats->occurrencesBetween($userId, $monthStart, $monthEnd));
 
         // Which event the user chose to show on days that have several
         $hStmt = $this->db->prepare(
@@ -131,7 +135,7 @@ class JournalService
         $ye = sprintf('%04d-12-31', $year);
 
         $eStmt = $this->db->prepare(
-            'SELECT id, entry_type, scope, entry_date, end_date, title, cancelled_at
+            'SELECT id, entry_type, scope, entry_date, end_date, entry_time, repeat_rule, title, cancelled_at
              FROM journal_entries
              WHERE user_id = :uid AND deleted_at IS NULL
                AND (scope IN ("monthly", "future_log") OR is_significant = 1)
@@ -140,6 +144,15 @@ class JournalService
              ORDER BY entry_date ASC, id ASC'
         );
         $eStmt->execute([':uid' => $userId, ':ye' => $ye, ':ys' => $ys]);
+        $repeats = new RepeatService();
+        $events = array_merge($repeats->decorate($userId, $eStmt->fetchAll()), $repeats->occurrencesBetween($userId, $ys, $ye));
+
+        $mStmt = $this->db->prepare('SELECT day, mood, note FROM day_moods WHERE user_id = :uid AND day BETWEEN :ys AND :ye');
+        $mStmt->execute([':uid' => $userId, ':ys' => $ys, ':ye' => $ye]);
+        $moods = [];
+        foreach ($mStmt->fetchAll() as $m) {
+            $moods[$m['day']] = ['mood' => (int)$m['mood'], 'note' => $m['note']];
+        }
 
         $hStmt = $this->db->prepare(
             'SELECT day, entry_id FROM day_headlines WHERE user_id = :uid AND day BETWEEN :ys AND :ye'
@@ -152,15 +165,16 @@ class JournalService
 
         return [
             'year'      => $year,
-            'events'    => $eStmt->fetchAll(),
+            'events'    => $events,
             'headlines' => (object)$headlines,
+            'moods'     => (object)$moods,
         ];
     }
 
     public function getFutureLog(int $userId, int $year): array
     {
         $stmt = $this->db->prepare(
-            'SELECT id, entry_type, scope, entry_date, end_date, entry_month, title, content, is_significant, cancelled_at, created_at
+            'SELECT id, entry_type, scope, entry_date, end_date, entry_time, repeat_rule, entry_month, title, content, is_significant, cancelled_at, created_at
              FROM journal_entries
              WHERE user_id = :uid AND scope = "future_log" AND deleted_at IS NULL
                AND (
@@ -175,7 +189,7 @@ class JournalService
             ':yend' => sprintf('%04d-12-31', $year),
             ':ystart' => sprintf('%04d-01-01', $year),
         ]);
-        return $stmt->fetchAll();
+        return (new RepeatService())->decorate($userId, $stmt->fetchAll());
     }
 
     public function createEntry(int $userId, array $input): array
@@ -198,9 +212,16 @@ class JournalService
         $content = Validator::nullableStr($input['content'] ?? null, 5000);
         $isSignificant = !empty($input['is_significant']) ? 1 : ($scope === 'future_log' || $scope === 'monthly' ? 1 : 0);
 
+        $entryTime = Validator::nullableTime($input['entry_time'] ?? null);
+        $repeat = $this->cleanRepeat($input['repeat_rule'] ?? 'none', $entryType, $entryDate, $endDate);
+        if ($repeat !== 'none') {
+            $endDate = null;
+            $isSignificant = 1;
+        }
+
         $stmt = $this->db->prepare(
-            'INSERT INTO journal_entries (user_id, entry_type, scope, entry_date, end_date, entry_month, title, content, is_significant)
-             VALUES (:uid, :etype, :scope, :edate, :eend, :emonth, :title, :content, :sig)'
+            'INSERT INTO journal_entries (user_id, entry_type, scope, entry_date, end_date, entry_time, repeat_rule, entry_month, title, content, is_significant)
+             VALUES (:uid, :etype, :scope, :edate, :eend, :etime, :rep, :emonth, :title, :content, :sig)'
         );
         $stmt->execute([
             ':uid'     => $userId,
@@ -208,6 +229,8 @@ class JournalService
             ':scope'   => $scope,
             ':edate'   => $entryDate,
             ':eend'    => $endDate,
+            ':etime'   => $entryTime,
+            ':rep'     => $repeat,
             ':emonth'  => $entryMonth,
             ':title'   => $title,
             ':content' => $content,
@@ -245,14 +268,26 @@ class JournalService
         $content = array_key_exists('content', $input) ? Validator::nullableStr($input['content'], 5000) : $existing['content'];
         $isSignificant = array_key_exists('is_significant', $input) ? (!empty($input['is_significant']) ? 1 : 0) : (int)$existing['is_significant'];
 
+        $entryTime = array_key_exists('entry_time', $input) ? Validator::nullableTime($input['entry_time']) : $existing['entry_time'];
+        $repeat = array_key_exists('repeat_rule', $input)
+            ? $this->cleanRepeat($input['repeat_rule'], $existing['entry_type'], $entryDate, $endDate)
+            : $existing['repeat_rule'];
+        if ($repeat !== 'none') {
+            $endDate = null;
+            $isSignificant = 1;
+        }
+
         $upd = $this->db->prepare(
-            'UPDATE journal_entries SET title = :title, entry_date = :edate, end_date = :eend, entry_month = :emonth, content = :content, is_significant = :sig
+            'UPDATE journal_entries SET title = :title, entry_date = :edate, end_date = :eend, entry_time = :etime, repeat_rule = :rep,
+                    entry_month = :emonth, content = :content, is_significant = :sig
              WHERE id = :id AND user_id = :uid'
         );
         $upd->execute([
             ':title'   => $title,
             ':edate'   => $entryDate,
             ':eend'    => $endDate,
+            ':etime'   => $entryTime,
+            ':rep'     => $repeat,
             ':emonth'  => $entryMonth,
             ':content' => $content,
             ':sig'     => $isSignificant,
@@ -262,6 +297,21 @@ class JournalService
 
         $chk->execute([':id' => $entryId, ':uid' => $userId]);
         return $chk->fetch();
+    }
+
+    /** Only a dated, single-day event can repeat. */
+    private function cleanRepeat($raw, string $entryType, ?string $entryDate, ?string $endDate): string
+    {
+        if (!Validator::isValidEnum($raw, ['weekly', 'monthly', 'yearly'])) {
+            return 'none';
+        }
+        if ($entryType !== 'event' || $entryDate === null) {
+            return 'none';
+        }
+        if ($endDate !== null) {
+            Response::error('An event that spans several days cannot also repeat. Remove the end date first.', 422);
+        }
+        return $raw;
     }
 
     /**
@@ -309,8 +359,21 @@ class JournalService
     }
 
     /** Mark an event or note cancelled (struck through, kept) or reinstate it. */
-    public function setEntryCancelled(int $userId, int $entryId, bool $cancel): array
+    public function setEntryCancelled(int $userId, int $entryId, bool $cancel, ?string $day = null): array
     {
+        // A repeating event: cancel just this day's repeat and leave the rest of the series alone.
+        if ($day !== null && Validator::isValidDate($day)) {
+            $own = $this->db->prepare('SELECT id, repeat_rule FROM journal_entries WHERE id = :id AND user_id = :uid AND deleted_at IS NULL');
+            $own->execute([':id' => $entryId, ':uid' => $userId]);
+            $e = $own->fetch();
+            if (!$e) {
+                Response::error('Journal entry not found.', 404);
+            }
+            if ($e['repeat_rule'] !== 'none') {
+                $at = (new RepeatService())->setSkipped($userId, $entryId, $day, $cancel);
+                return ['id' => $entryId, 'cancelled_at' => $at];
+            }
+        }
         $stmt = $this->db->prepare(
             'UPDATE journal_entries SET cancelled_at = :c WHERE id = :id AND user_id = :uid AND deleted_at IS NULL'
         );
@@ -332,6 +395,40 @@ class JournalService
         if ($stmt->rowCount() === 0) {
             Response::error('Journal entry not found.', 404);
         }
+    }
+
+    public function getMood(int $userId, string $date): ?array
+    {
+        $stmt = $this->db->prepare('SELECT mood, note FROM day_moods WHERE user_id = :uid AND day = :d');
+        $stmt->execute([':uid' => $userId, ':d' => $date]);
+        $r = $stmt->fetch();
+        return $r ? ['mood' => (int)$r['mood'], 'note' => $r['note']] : null;
+    }
+
+    /** One mood (1-5) and an optional line per day. A null mood clears the day. */
+    public function setMood(int $userId, string $date, $mood, $note): ?array
+    {
+        if (!Validator::isValidDate($date)) {
+            Response::error('Invalid date.', 422);
+        }
+        if ($date > Clock::today()) {
+            Response::error('You can record a mood for today or a past day.', 422);
+        }
+        if ($mood === null || $mood === '' || (int)$mood === 0) {
+            $d = $this->db->prepare('DELETE FROM day_moods WHERE user_id = :uid AND day = :d');
+            $d->execute([':uid' => $userId, ':d' => $date]);
+            return null;
+        }
+        $m = (int)$mood;
+        if ($m < 1 || $m > 5) {
+            Response::error('Mood must be between 1 and 5.', 422);
+        }
+        $stmt = $this->db->prepare(
+            'INSERT INTO day_moods (user_id, day, mood, note) VALUES (:uid, :d, :m, :n)
+             ON DUPLICATE KEY UPDATE mood = VALUES(mood), note = VALUES(note)'
+        );
+        $stmt->execute([':uid' => $userId, ':d' => $date, ':m' => $m, ':n' => Validator::nullableStr($note, 255)]);
+        return $this->getMood($userId, $date);
     }
 
     public function saveReflection(int $userId, string $month, array $input): array

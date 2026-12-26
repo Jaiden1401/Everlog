@@ -1566,3 +1566,59 @@ button.dash-thought { white-space: normal; }
 .kind-card-ex { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.2rem; }
 .kind-card-ex em { font-style: normal; font-size: 0.72rem; color: var(--text-muted); border: 1px solid var(--border-subtle); border-radius: 999px; padding: 0 0.5rem; }
 .kind-guide-foot { font-size: 0.76rem; color: var(--text-muted); padding: 0.2rem 0.2rem 0; }
+
+/* ---- Mood ---- */
+.mood-strip { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 12px; padding: 0.4rem 0.7rem; }
+.mood-strip.is-compact { background: transparent; border: 0; padding: 0; }
+.mood-q { font-size: 0.82rem; color: var(--text-muted); }
+.mood-faces { display: inline-flex; gap: 0.15rem; }
+.mood-face { border: 1px solid transparent; background: transparent; font-size: 1.45rem; line-height: 1; width: 44px; height: 44px; border-radius: 50%; filter: grayscale(0.5); opacity: 0.75; transition: all 0.15s ease; }
+.mood-face:hover { opacity: 1; filter: none; }
+.mood-face.active { filter: none; opacity: 1; background: var(--accent-soft); border-color: var(--accent); transform: scale(1.08); }
+.mood-note { margin-top: 0.4rem; width: 100%; height: 38px; font-size: 0.88rem; }
+
+/* ---- Time chips ---- */
+.time-pill { color: var(--accent); }
+.time-pill i { margin-right: 0.15rem; }
+
+/* ---- Review ---- */
+.review-banner { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 14px; padding: 0.7rem 0.9rem; margin-bottom: 0.9rem; }
+.review-banner-text { display: flex; align-items: center; gap: 0.7rem; min-width: 0; }
+.review-banner-text > i { font-size: 1.4rem; color: var(--accent); }
+.review-banner-actions { display: flex; gap: 0.4rem; }
+.review-habit { display: flex; align-items: center; gap: 0.6rem; padding: 0.4rem 0; border-bottom: 1px solid var(--border-subtle); font-size: 0.9rem; }
+.review-habit:last-child { border-bottom: 0; }
+.review-goal { margin-bottom: 0.7rem; }
+.review-goal:last-child { margin-bottom: 0; }
+.review-moods { display: flex; flex-wrap: wrap; gap: 0.3rem; font-size: 1.5rem; }
+
+/* ---- Year grids (habits, mood) ---- */
+.ygrid { display: flex; flex-direction: column; gap: 3px; }
+.ygrid-row { display: flex; align-items: center; gap: 6px; }
+.ygrid-m { width: 2rem; flex: none; font-size: 0.68rem; color: var(--text-muted); }
+.ygrid-days { display: grid; grid-template-columns: repeat(31, minmax(0, 1fr)); gap: 2px; flex: 1; min-width: 0; }
+.ygrid-cell { aspect-ratio: 1; border-radius: 3px; background: var(--bg-base); border: 1px solid var(--border-subtle); min-width: 0; }
+.ygrid-cell.is-void { visibility: hidden; }
+.ygrid-cell.l-done { background: var(--hc, var(--accent)); border-color: transparent; }
+.ygrid-cell.l-partial { background: color-mix(in srgb, var(--hc, var(--accent)) 45%, transparent); border-color: transparent; }
+.ygrid-cell.l-missed { background: var(--bg-surface-hover); }
+.ygrid-cell.l-relapse { background: var(--status-danger); border-color: transparent; }
+.ygrid-cell.m1 { background: #b9605f; border-color: transparent; }
+.ygrid-cell.m2 { background: #c58a5c; border-color: transparent; }
+.ygrid-cell.m3 { background: #b3ad8a; border-color: transparent; }
+.ygrid-cell.m4 { background: #7fae88; border-color: transparent; }
+.ygrid-cell.m5 { background: #4f9a6a; border-color: transparent; }
+.ygrid-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.6rem; }
+.ygrid-legend { display: flex; flex-wrap: wrap; gap: 0.7rem; font-size: 0.72rem; color: var(--text-muted); margin-top: 0.5rem; }
+.ygrid-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 0.25rem; vertical-align: -1px; }
+
+/* ---- Progress: month by month ---- */
+.reflect-item { border: 1px solid var(--border-subtle); border-radius: 10px; margin-bottom: 0.45rem; background: var(--bg-surface); }
+.reflect-item > summary { list-style: none; cursor: pointer; padding: 0.6rem 0.8rem; min-height: 44px; }
+.reflect-item > summary::-webkit-details-marker { display: none; }
+.reflect-month { font-family: var(--serif); font-weight: 600; }
+.reflect-preview { font-size: 0.8rem; color: var(--text-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.reflect-item[open] .reflect-preview { display: none; }
+.reflect-body { padding: 0 0.8rem 0.8rem; font-size: 0.88rem; }
+.reflect-body .rf-k { color: var(--text-muted); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.05em; margin-top: 0.5rem; }
+:root { --mc1: #b9605f; --mc2: #c58a5c; --mc3: #b3ad8a; --mc4: #7fae88; --mc5: #4f9a6a; }

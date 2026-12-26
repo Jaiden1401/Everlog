@@ -128,8 +128,8 @@ export async function renderFutureLogView(container) {
                 bindRowMenu(row.querySelector('.row-menu-btn'), () => [
                     { label: 'Edit', icon: 'bi-pencil', onClick: () => openEntryEditor(ev, 'future_log.php', reload) },
                     cancelled
-                        ? { label: 'Reinstate', icon: 'bi-arrow-counterclockwise', onClick: () => cancelEntry(ev.id, ev.title, false, reload) }
-                        : { label: 'Cancel event', icon: 'bi-slash-circle', onClick: () => cancelEntry(ev.id, ev.title, true, reload) },
+                        ? { label: 'Reinstate', icon: 'bi-arrow-counterclockwise', onClick: () => cancelEntry(ev.id, ev.title, false, reload, ev.repeat_rule && ev.repeat_rule !== 'none' ? ev.entry_date : null) }
+                        : { label: 'Cancel event', icon: 'bi-slash-circle', onClick: () => cancelEntry(ev.id, ev.title, true, reload, ev.repeat_rule && ev.repeat_rule !== 'none' ? ev.entry_date : null) },
                     { label: 'Delete', icon: 'bi-trash3', danger: true, onClick: () => softDelete('entry', ev.id, ev.title, reload) },
                 ]);
                 eventsEl.appendChild(row);

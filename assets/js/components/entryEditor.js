@@ -18,7 +18,7 @@ export function openEntryEditor(entry, endpoint, onDone) {
             <div class="row g-2 mb-2">
                 <div class="col-6">
                     <label class="form-label small text-muted-journal">${entry.entry_type === 'event' ? 'Starts' : 'Date'}</label>
-                    <input type="date" id="eeDate" class="form-control journal-input" value="${escapeHtml(entry.entry_date || '')}" required>
+                    <input type="date" id="eeDate" class="form-control journal-input" value="${escapeHtml(entry.series_start || entry.entry_date || '')}" required>
                 </div>
                 ${entry.entry_type === 'event' ? `
                 <div class="col-6">
@@ -26,6 +26,23 @@ export function openEntryEditor(entry, endpoint, onDone) {
                     <input type="date" id="eeEnd" class="form-control journal-input" value="${escapeHtml(entry.end_date || '')}" min="${escapeHtml(entry.entry_date || '')}">
                 </div>` : ''}
             </div>
+            <div class="row g-2 mb-2">
+                <div class="col-6">
+                    <label class="form-label small text-muted-journal">Time (optional)</label>
+                    <input type="time" id="eeTime" class="form-control journal-input" value="${escapeHtml((entry.entry_time || '').slice(0, 5))}">
+                </div>
+                ${entry.entry_type === 'event' ? `
+                <div class="col-6">
+                    <label class="form-label small text-muted-journal">Repeats</label>
+                    <select id="eeRepeat" class="form-select journal-input">
+                        <option value="none" ${(entry.repeat_rule || 'none') === 'none' ? 'selected' : ''}>Does not repeat</option>
+                        <option value="weekly" ${entry.repeat_rule === 'weekly' ? 'selected' : ''}>Every week</option>
+                        <option value="monthly" ${entry.repeat_rule === 'monthly' ? 'selected' : ''}>Every month</option>
+                        <option value="yearly" ${entry.repeat_rule === 'yearly' ? 'selected' : ''}>Every year</option>
+                    </select>
+                </div>` : ''}
+            </div>
+            ${entry.series_start && entry.series_start !== entry.entry_date ? `<div class="form-text small text-muted-journal mb-2">This is a repeat of an event that started on ${escapeHtml(entry.series_start)}. Changes apply to the whole series.</div>` : ''}
             <div class="mb-3">
                 <label class="form-label small text-muted-journal">Details (optional)</label>
                 <textarea id="eeContent" class="form-control journal-input" rows="3">${escapeHtml(entry.content || '')}</textarea>
@@ -45,6 +62,7 @@ export function openEntryEditor(entry, endpoint, onDone) {
     document.getElementById('entryEditForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         const date = document.getElementById('eeDate').value || null;
+        const repeatEl = document.getElementById('eeRepeat');
         const sig = document.getElementById('eeSig');
         const endEl = document.getElementById('eeEnd');
         try {
@@ -55,6 +73,8 @@ export function openEntryEditor(entry, endpoint, onDone) {
                     id: entry.id,
                     title: document.getElementById('eeTitle').value.trim(),
                     entry_date: date,
+                    entry_time: document.getElementById('eeTime').value || null,
+                    repeat_rule: repeatEl ? repeatEl.value : 'none',
                     end_date: endEl ? (endEl.value || null) : null,
                     entry_month: date ? date.slice(0, 7) : entry.entry_month,
                     content: document.getElementById('eeContent').value.trim(),

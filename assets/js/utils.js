@@ -63,6 +63,19 @@ export function formatDisplayDate(dateStr) {
     return d.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
 }
 
+/** "14:30:00" -> "2:30 PM" (in the person's own clock format). */
+export function formatTime(t) {
+    if (!t) return '';
+    const [h, m] = String(t).split(':');
+    return new Date(2000, 0, 1, Number(h), Number(m)).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+
+export function timeChipHtml(t) {
+    return t ? `<span class="tag-pill time-pill"><i class="bi bi-clock"></i> ${escapeHtml(formatTime(t))}</span>` : '';
+}
+
+export const REPEAT_LABEL = { weekly: 'Every week', monthly: 'Every month', yearly: 'Every year' };
+
 export function formatShortDate(dateStr) {
     if (!dateStr) return '';
     const d = new Date(dateStr + 'T12:00:00');

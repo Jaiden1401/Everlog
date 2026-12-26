@@ -4,7 +4,8 @@ import { renderTaskRow } from '../components/taskItem.js';
 import { bindRowMenu, menuButtonHtml, softDelete, cancelEntry } from '../components/actions.js';
 import { openEntryEditor } from '../components/entryEditor.js';
 import { segHtml, wireSeg, dateNavHtml } from '../components/composer.js';
-import { addDays, bujoSymbol, escapeHtml, formatDisplayDate, formatRange, emptyHtml, showToast, todayStr, startLoading } from '../utils.js';
+import { mountMood } from '../components/mood.js';
+import { addDays, bujoSymbol, escapeHtml, formatDisplayDate, formatRange, emptyHtml, showToast, timeChipHtml, REPEAT_LABEL, todayStr, startLoading } from '../utils.js';
 
 export async function renderDailyView(container) {
     const date = appState.currentDate || todayStr();
@@ -22,6 +23,8 @@ export async function renderDailyView(container) {
                 </div>
                 ${dateNavHtml({ prevId: 'prevDayBtn', nextId: 'nextDayBtn', inputId: 'dailyDatePicker', type: 'date', value: date })}
             </div>
+
+            ${date <= todayStr() ? '<div id="dailyMood" class="mb-3"></div>' : ''}
 
             <!-- Quick Inline Add -->
             <div class="journal-card">
@@ -68,6 +71,9 @@ export async function renderDailyView(container) {
                 <div id="dailyEntriesContainer"></div>
             </div>
         `;
+
+        const moodEl = document.getElementById('dailyMood');
+        if (moodEl) mountMood(moodEl, date, data.mood);
 
         // Date navigation
         document.getElementById('prevDayBtn').addEventListener('click', () => {
@@ -165,11 +171,13 @@ export async function renderDailyView(container) {
             data.entries.forEach(ev => {
                 const row = document.createElement('div');
                 const cancelled = !!ev.cancelled_at;
+                const repeats = ev.repeat_rule && ev.repeat_rule !== 'none';
                 row.className = 'bujo-row';
                 row.innerHTML = `
                     <span class="bujo-bullet-btn ${cancelled ? 'cancelled' : ''}"><span class="bujo-sym">${cancelled ? '⊘' : bujoSymbol(ev.entry_type)}</span></span>
                     <div class="bujo-text">
                         <div class="bujo-title ${cancelled ? 'cancelled' : ''}">${escapeHtml(ev.title)}${cancelled ? ' <span class="tag-pill ms-1">Cancelled</span>' : ''}</div>
+                        ${(ev.entry_time || repeats) ? `<div class="bujo-meta">${timeChipHtml(ev.entry_time)}${repeats ? `<span class="tag-pill"><i class="bi bi-arrow-repeat"></i> ${escapeHtml(REPEAT_LABEL[ev.repeat_rule])}</span>` : ''}</div>` : ''}
                         ${ev.end_date ? `<div class="bujo-meta"><span class="tag-pill"><i class="bi bi-calendar-range"></i> ${escapeHtml(formatRange(ev.entry_date, ev.end_date))}</span><span>Day ${dayNumber(ev.entry_date, date)} of ${dayNumber(ev.entry_date, ev.end_date)}</span></div>` : ''}
                         ${ev.content ? `<div class="small text-muted-journal">${escapeHtml(ev.content)}</div>` : ''}
                     </div>
@@ -178,9 +186,9 @@ export async function renderDailyView(container) {
                 bindRowMenu(row.querySelector('.row-menu-btn'), () => [
                     { label: 'Edit', icon: 'bi-pencil', onClick: () => openEntryEditor(ev, 'daily.php', reload) },
                     cancelled
-                        ? { label: 'Reinstate', icon: 'bi-arrow-counterclockwise', onClick: () => cancelEntry(ev.id, ev.title, false, reload) }
-                        : { label: ev.entry_type === 'event' ? 'Cancel event' : 'Cancel note', icon: 'bi-slash-circle', onClick: () => cancelEntry(ev.id, ev.title, true, reload) },
-                    { label: 'Delete', icon: 'bi-trash3', danger: true, onClick: () => softDelete('entry', ev.id, ev.title, reload) },
+                        ? { label: 'Reinstate', icon: 'bi-arrow-counterclockwise', onClick: () => cancelEntry(ev.id, ev.title, false, reload, repeats ? date : null) }
+                        : { label: repeats ? 'Cancel this day only' : (ev.entry_type === 'event' ? 'Cancel event' : 'Cancel note'), icon: 'bi-slash-circle', onClick: () => cancelEntry(ev.id, ev.title, true, reload, repeats ? date : null) },
+                    { label: repeats ? 'Delete (all repeats)' : 'Delete', icon: 'bi-trash3', danger: true, onClick: () => softDelete('entry', ev.id, ev.title, reload) },
                 ]);
                 entriesEl.appendChild(row);
             });

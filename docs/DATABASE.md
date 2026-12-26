@@ -50,3 +50,9 @@ Uses columns/tables from 001: `goal_months (goal_id, month_key)` assigns a goal 
 
 ## Migration 005 (cancel)
 `task_occurrences.status` gains `cancelled`; `journal_entries.cancelled_at` marks a cancelled event or note.
+
+## Migration 006: reviews, repeats, times, mood
+- `tasks.due_time` and `journal_entries.entry_time` (optional `TIME`).
+- `journal_entries.repeat_rule` (`none|weekly|monthly|yearly`). Only the first occurrence is a row; the others are calculated. `entry_skips (entry_id, day)` records single repeats that were cancelled.
+- `day_moods (user_id, day, mood 1-5, note)`.
+- `review_log (user_id, kind weekly|monthly, period_key, status done|skipped, note)`, unique per user, kind and period.

@@ -17,6 +17,28 @@ class ProgressService
         $this->db = Database::getConnection();
     }
 
+    /** Every month that has a written reflection, newest first. */
+    public function reflections(int $userId): array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT month_key, went_well, didnt_go_well, accomplished, learned, next_focus
+             FROM monthly_reflections
+             WHERE user_id = :uid
+               AND (COALESCE(went_well, "") != "" OR COALESCE(didnt_go_well, "") != "" OR COALESCE(accomplished, "") != ""
+                    OR COALESCE(learned, "") != "" OR COALESCE(next_focus, "") != "")
+             ORDER BY month_key DESC LIMIT 120'
+        );
+        $stmt->execute([':uid' => $userId]);
+        return array_map(static fn($r) => [
+            'month'         => $r['month_key'],
+            'went_well'     => $r['went_well'],
+            'didnt_go_well' => $r['didnt_go_well'],
+            'accomplished'  => $r['accomplished'],
+            'learned'       => $r['learned'],
+            'next_focus'    => $r['next_focus'],
+        ], $stmt->fetchAll());
+    }
+
     public function overview(int $userId): array
     {
         $today = Clock::today();

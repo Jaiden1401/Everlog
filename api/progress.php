@@ -30,6 +30,9 @@ try {
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
         $app->sendError('Method not allowed.', 405);
     }
+    if (($_GET['action'] ?? '') === 'reflections') {
+        $app->sendSuccess(['months' => $app->progress()->reflections($userId)]);
+    }
     if (($_GET['action'] ?? '') === 'year') {
         $year = (int)($_GET['year'] ?? Everlog\Core\Clock::year());
         $app->sendSuccess($app->journal()->getYearHighlights($userId, $year));

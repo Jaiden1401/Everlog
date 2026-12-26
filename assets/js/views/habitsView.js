@@ -1,3 +1,4 @@
+import { yearGridHtml } from '../components/yearGrid.js';
 import { KINDS, kindOptionsHtml, kindInfoButtonHtml, kindGuideHtml, wireHabitKind } from '../components/habitKind.js';
 import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
@@ -163,6 +164,17 @@ async function openHabitHistoryModal(habit) {
             <div class="small text-muted-journal mb-3">
                 Since ${escapeHtml(t.first_log || res.habit.start_date)}: <strong>${t.completed}</strong> completed${t.partial ? `, ${t.partial} partial` : ''}${t.missed ? `, ${t.missed} missed` : ''}${t.relapse ? `, ${t.relapse} relapses` : ''}.
             </div>
+            <div class="ygrid-nav">
+                <button type="button" class="date-nav-btn" id="hyPrev" aria-label="Previous year"><i class="bi bi-chevron-left"></i></button>
+                <strong id="hyLabel"></strong>
+                <button type="button" class="date-nav-btn" id="hyNext" aria-label="Next year"><i class="bi bi-chevron-right"></i></button>
+            </div>
+            <div id="hyGrid" class="mb-1"></div>
+            <div class="ygrid-legend mb-3">
+                <span><i style="background:${habitColor(habit)}"></i>${habit.habit_type === 'reduce' ? 'Clean day' : 'Done'}</span>
+                <span><i style="background:${habitColor(habit)};opacity:.45"></i>Partial</span>
+                ${habit.habit_type === 'reduce' ? '<span><i style="background:var(--status-danger)"></i>Slip</span>' : ''}
+            </div>
             <div class="trend-bars mb-3">${res.months.map(m => `
                 <div class="trend-col" title="${escapeHtml(m.month)}: ${m.pct}% of days">
                     <div class="trend-bar"><div class="trend-fill" style="height:${Math.max(2, m.pct)}%"></div></div>
@@ -174,6 +186,25 @@ async function openHabitHistoryModal(habit) {
                     <span class="text-muted-journal">${m.completed} done${m.partial ? ` · ${m.partial} partial` : ''}${m.relapse ? ` · ${m.relapse} relapse` : ''} · ${m.pct}%</span>
                 </div>`).join('')}
         `;
+
+        // The whole year at a glance, one square per day.
+        let hy = Number(todayStr().slice(0, 4));
+        const drawYear = async () => {
+            document.getElementById('hyLabel').textContent = hy;
+            const grid = document.getElementById('hyGrid');
+            try {
+                const yr = await apiRequest('habits.php', { params: { action: 'year_logs', habit_id: habit.id, year: hy } });
+                if (!document.getElementById('hyGrid')) return;
+                const days = yr.days || {};
+                const cls = { completed: 'l-done', partial: 'l-partial', missed: 'l-missed', relapse: 'l-relapse' };
+                grid.innerHTML = yearGridHtml(hy, (d) => days[d] ? { cls: cls[days[d]], title: `${d}: ${days[d]}` } : null, `--hc:${habitColor(habit)}`);
+            } catch (err) {
+                grid.innerHTML = `<div class="alert-journal">${escapeHtml(err.message)}</div>`;
+            }
+        };
+        document.getElementById('hyPrev').addEventListener('click', () => { hy--; drawYear(); });
+        document.getElementById('hyNext').addEventListener('click', () => { hy++; drawYear(); });
+        drawYear();
     } catch (err) {
         body.innerHTML = `<div class="alert-journal">${escapeHtml(err.message)}</div>`;
     }

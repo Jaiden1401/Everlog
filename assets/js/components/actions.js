@@ -65,9 +65,9 @@ export async function cancelTask(occurrenceId, title, cancel, onChange) {
 }
 
 /** Cancel (or reinstate) an event or note. */
-export async function cancelEntry(entryId, title, cancel, onChange) {
+export async function cancelEntry(entryId, title, cancel, onChange, day = null) {
     try {
-        await apiRequest('daily.php', { method: 'POST', body: { action: cancel ? 'cancel_entry' : 'reinstate_entry', id: entryId } });
+        await apiRequest('daily.php', { method: 'POST', body: { action: cancel ? 'cancel_entry' : 'reinstate_entry', id: entryId, ...(day ? { day } : {}) } });
     } catch (err) {
         showToast(err.message, true);
         return false;
@@ -76,7 +76,7 @@ export async function cancelEntry(entryId, title, cancel, onChange) {
     if (cancel) {
         showToast(`Cancelled “${shorten(title)}”`, false, {
             actionLabel: 'Undo', duration: 6000,
-            onAction: () => cancelEntry(entryId, title, false, onChange),
+            onAction: () => cancelEntry(entryId, title, false, onChange, day),
         });
     } else {
         showToast('Reinstated');

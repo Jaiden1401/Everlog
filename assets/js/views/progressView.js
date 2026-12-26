@@ -2,6 +2,8 @@ import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
 import { bujoSymbol, escapeHtml, emptyHtml, formatMonthTitle, formatRange, startLoading, todayStr } from '../utils.js';
 import { habitIconHtml, habitColor } from '../components/habitIcon.js';
+import { yearGridHtml } from '../components/yearGrid.js';
+import { MOODS } from '../components/mood.js';
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const mShort = (m) => MONTH_SHORT[Number(m.slice(5, 7)) - 1];
@@ -117,6 +119,19 @@ export async function renderProgressView(container, navigate) {
                 <div id="yearDays">${emptyHtml('Loading…')}</div>
             </div>
 
+            <div class="journal-card" id="monthsCard">
+                <h3 class="journal-card-title mb-2">Month by month</h3>
+                <div class="small text-muted-journal mb-2">Jump to any month, or open a past reflection.</div>
+                <div class="mb-3"><input type="month" id="jumpMonth" class="form-control journal-input" value="${todayStr().slice(0, 7)}" aria-label="Go to a month"></div>
+                <div id="reflectList"></div>
+            </div>
+
+            <div class="journal-card" id="moodCard">
+                <h3 class="journal-card-title mb-1">How the days felt <span class="page-sub" id="moodSub"></span></h3>
+                <div id="moodGrid"></div>
+                <div class="ygrid-legend">${MOODS.map(m => `<span><i class="m${m.v}" style="background:var(--mc${m.v})"></i>${m.face} ${m.label}</span>`).join('')}</div>
+            </div>
+
             <div class="stat-row">
                 <div class="stat"><div class="stat-num">${totalTasks}</div><div class="stat-label">tasks done</div></div>
                 <div class="stat"><div class="stat-num">${c.completed}</div><div class="stat-label">goals completed</div></div>
@@ -176,6 +191,13 @@ export async function renderProgressView(container, navigate) {
                 const y = await apiRequest('progress.php', { params: { action: 'year', year: yearShown } });
                 if (!document.getElementById('yearDays')) return;
                 box.innerHTML = yearDaysHtml(y);
+                const moods = y.moods || {};
+                const logged = Object.keys(moods).length;
+                const good = Object.values(moods).filter(m => m.mood >= 4).length;
+                document.getElementById('moodSub').textContent = logged ? `· ${yearShown}: ${good} good day${good === 1 ? '' : 's'} of ${logged} logged` : `· ${yearShown}`;
+                document.getElementById('moodGrid').innerHTML = logged
+                    ? yearGridHtml(yearShown, (d) => moods[d] ? { cls: 'm' + moods[d].mood, title: `${d}: ${MOODS[moods[d].mood - 1].label}${moods[d].note ? ' – ' + moods[d].note : ''}` } : null)
+                    : '<div class="small text-muted-journal">Tap a face on any day to start. It will show here.</div>';
                 box.querySelectorAll('[data-open-date]').forEach(row => row.addEventListener('click', () => {
                     appState.currentDate = row.dataset.openDate;
                     navigate('daily');
@@ -184,6 +206,33 @@ export async function renderProgressView(container, navigate) {
                 box.innerHTML = `<div class="alert-journal">${escapeHtml(err.message)}</div>`;
             }
         };
+        document.getElementById('jumpMonth').addEventListener('change', (e) => {
+            if (!e.target.value) return;
+            appState.currentMonth = e.target.value;
+            navigate('monthly');
+        });
+        apiRequest('progress.php', { params: { action: 'reflections' } }).then(res => {
+            const list = document.getElementById('reflectList');
+            if (!list) return;
+            const months = res.months || [];
+            if (!months.length) { list.innerHTML = '<div class="small text-muted-journal">No reflections written yet. Close a month and write one on its page.</div>'; return; }
+            const LABEL = { went_well: 'Went well', didnt_go_well: "Didn't go well", accomplished: 'Accomplished', learned: 'Learned', next_focus: 'Next focus' };
+            list.innerHTML = months.map(m => {
+                const first = ['accomplished', 'went_well', 'learned', 'next_focus', 'didnt_go_well'].map(k => m[k]).find(Boolean) || '';
+                return `<details class="reflect-item">
+                    <summary><span class="reflect-month">${escapeHtml(formatMonthTitle(m.month))}</span><div class="reflect-preview">${escapeHtml(first)}</div></summary>
+                    <div class="reflect-body">
+                        ${Object.keys(LABEL).filter(k => m[k]).map(k => `<div class="rf-k">${LABEL[k]}</div><div>${escapeHtml(m[k])}</div>`).join('')}
+                        <button type="button" class="btn btn-sm btn-ghost-journal mt-3" data-open-month="${m.month}">Open ${escapeHtml(formatMonthTitle(m.month))}</button>
+                    </div>
+                </details>`;
+            }).join('');
+            list.querySelectorAll('[data-open-month]').forEach(b => b.addEventListener('click', () => {
+                appState.currentMonth = b.dataset.openMonth;
+                navigate('monthly');
+            }));
+        }).catch(() => {});
+
         document.getElementById('yearPrev').addEventListener('click', () => { yearShown--; loadYear(); });
         document.getElementById('yearNext').addEventListener('click', () => { yearShown++; loadYear(); });
         loadYear();

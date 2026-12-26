@@ -13,4 +13,5 @@ export const appState = {
     currentDate: todayStr(),
     currentMonth: currentMonthStr(),
     currentYear: new Date().getFullYear(),
+    review: { kind: 'weekly', key: null },   // which review the Review page shows
 };

@@ -52,7 +52,10 @@ try {
         if ($action === 'cancel_entry' || $action === 'reinstate_entry') {
             $id = Validator::positiveInt($body['id'] ?? null);
             if (!$id) $app->sendError('Valid entry id is required.', 422);
-            $app->sendSuccess(['entry' => $service->setEntryCancelled($userId, $id, $action === 'cancel_entry')]);
+            $app->sendSuccess(['entry' => $service->setEntryCancelled($userId, $id, $action === 'cancel_entry', isset($body['day']) ? (string)$body['day'] : null)]);
+        }
+        if ($action === 'set_mood') {
+            $app->sendSuccess(['mood' => $service->setMood($userId, (string)($body['date'] ?? ''), $body['mood'] ?? null, $body['note'] ?? null)]);
         }
         if ($action === 'delete_entry') {
             $id = Validator::positiveInt($body['id'] ?? null);

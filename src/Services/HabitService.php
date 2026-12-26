@@ -146,6 +146,25 @@ class HabitService
     }
 
     /** Month-by-month record for one habit (up to the last 12 months with data) plus all-time totals. */
+    /** Every logged day of one year for a habit: date => status. */
+    public function yearLogs(int $userId, int $habitId, int $year): array
+    {
+        $this->getOwnedHabit($userId, $habitId);
+        if ($year < 1970 || $year > 2200) {
+            Response::error('Invalid year.', 422);
+        }
+        $stmt = $this->db->prepare(
+            'SELECT log_date, status FROM habit_logs
+             WHERE user_id = :uid AND habit_id = :hid AND log_date BETWEEN :ys AND :ye'
+        );
+        $stmt->execute([':uid' => $userId, ':hid' => $habitId, ':ys' => sprintf('%04d-01-01', $year), ':ye' => sprintf('%04d-12-31', $year)]);
+        $days = [];
+        foreach ($stmt->fetchAll() as $r) {
+            $days[$r['log_date']] = $r['status'];
+        }
+        return ['year' => $year, 'days' => (object)$days];
+    }
+
     public function history(int $userId, int $habitId): array
     {
         $habit = $this->getOwnedHabit($userId, $habitId);

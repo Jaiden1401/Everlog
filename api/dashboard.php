@@ -83,6 +83,8 @@ try {
         'inbox_count'      => $inboxCount,
         'overdue_count'    => $overdueCount,
         'on_this_day'      => $onThisDay,
+        'reviews'          => $app->reviews()->status($userId),
+        'mood'             => $app->journal()->getMood($userId, $date),
     ]);
 } catch (\Throwable $e) {
     $app->logError('Dashboard endpoint error: ' . $e->getMessage(), [

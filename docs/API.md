@@ -76,3 +76,11 @@ All mutating (`POST`/`PUT`) requests require a valid session cookie and `X-CSRF-
 ### Cancelling
 - `tasks.php` actions `cancel` / `reinstate` (`occurrence_id`): the task keeps its history, shows struck through, and drops out of open/overdue lists. Occurrence status gains `cancelled`.
 - `daily.php` actions `cancel_entry` / `reinstate_entry` (`id`) for events and notes; entries carry `cancelled_at`.
+
+### Reviews, repeats, times, mood
+- `review.php`: `GET ?action=status` → `{weekly:{due,key}, monthly:{due,key}}` (weekly is due on Sunday/Monday, monthly on the last day and the first three days of the next, until finished or skipped). `GET ?kind=weekly&key=YYYY-MM-DD` (the week ending that day) or `?kind=monthly&key=YYYY-MM` returns what was done, what is still open, events, habits, moods, goals and (monthly) the reflection. `POST {action:'finish', kind, key, status:'done'|'skipped', note}`. `dashboard.php` also returns `reviews` and `mood`.
+- Events: `create_entry` / `update_entry` accept `entry_time` (`HH:MM`) and `repeat_rule` (`none|weekly|monthly|yearly`; single-day events only). Only the first occurrence is stored; later ones are expanded server-side (`RepeatService`) into `daily.php`, `monthly.php`, `progress.php?action=year`, `dashboard.php` upcoming events and reviews, each with `series_start`. `cancel_entry` / `reinstate_entry` accept `day` to cancel a single repeat (stored in `entry_skips`).
+- Tasks: `create` / `update` accept `due_time`; `due_time` comes back on daily, open and monthly lists.
+- Mood: `daily.php` returns `mood` (`{mood 1-5, note}`); `POST {action:'set_mood', date, mood|null, note}`. `progress.php?action=year&year=` returns `events`, `headlines` and `moods` for the whole year; `progress.php?action=reflections` returns every month with a written reflection.
+- `habits.php?action=year_logs&habit_id=&year=` returns `{days: {date: status}}` for the year grid.
+- `tasks.php` action `unschedule` (`occurrence_id`) takes a monthly-list task off a day; `goals.php` progress follows milestones when a goal has some (no habit).

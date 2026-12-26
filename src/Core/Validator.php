@@ -45,6 +45,15 @@ class Validator
         return true;
     }
 
+    /** "HH:MM" (or HH:MM:SS) to "HH:MM:00"; anything else, or an empty value, becomes null. */
+    public static function nullableTime($value): ?string
+    {
+        if (!is_string($value) || !preg_match('/^([01]\d|2[0-3]):([0-5]\d)(:[0-5]\d)?$/', $value, $m)) {
+            return null;
+        }
+        return $m[1] . ':' . $m[2] . ':00';
+    }
+
     public static function isValidEnum($value, array $allowed): bool
     {
         return is_string($value) && in_array($value, $allowed, true);

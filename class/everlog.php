@@ -36,6 +36,7 @@
     use Everlog\Services\HabitService;
     use Everlog\Services\JournalService;
     use Everlog\Services\ProgressService;
+    use Everlog\Services\ReviewService;
     use Everlog\Services\SearchService;
     use Everlog\Services\SettingsService;
     use Everlog\Services\TaskService;
@@ -397,6 +398,10 @@
             return new ProgressService();
         }
 
+        public function reviews() {
+            return new ReviewService();
+        }
+
         public function settings() {
             return new SettingsService();
         }
@@ -415,14 +420,21 @@
 
         public function getUpcomingEvents($userId, $date, $month) {
             $stmt = $this->conn->prepare(
-                'SELECT id, entry_date, end_date, entry_month, title, scope, cancelled_at
+                'SELECT id, entry_date, end_date, entry_time, repeat_rule, entry_month, title, scope, cancelled_at
                  FROM journal_entries
                  WHERE user_id = :uid AND deleted_at IS NULL AND entry_type = "event" AND (COALESCE(end_date, entry_date) >= :today OR (entry_date IS NULL AND entry_month >= :mo))
                  ORDER BY COALESCE(entry_date, CONCAT(entry_month, "-01")) ASC
                  LIMIT 6'
             );
             $stmt->execute([':uid' => $userId, ':today' => $date, ':mo' => $month]);
-            return $stmt->fetchAll();
+            $repeats = new \Everlog\Services\RepeatService();
+            $rows = $repeats->decorate($userId, $stmt->fetchAll());
+            // Repeats in the next two months join the list, then the nearest six are kept.
+            $rows = array_merge($rows, $repeats->occurrencesBetween($userId, $date, date('Y-m-d', strtotime($date . ' +60 days'))));
+            usort($rows, static function ($a, $b) {
+                return [$a['entry_date'] ?: ($a['entry_month'] . '-01'), $a['entry_time'] ?? '99'] <=> [$b['entry_date'] ?: ($b['entry_month'] . '-01'), $b['entry_time'] ?? '99'];
+            });
+            return array_slice($rows, 0, 6);
         }
     }
 ?>

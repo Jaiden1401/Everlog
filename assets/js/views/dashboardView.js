@@ -4,9 +4,10 @@ import { renderTaskRow } from '../components/taskItem.js';
 import { setInboxBadge, setOverdueBadge } from '../components/navigation.js';
 import { habitIconHtml, habitColor } from '../components/habitIcon.js';
 import { openAppModal } from '../components/actions.js';
+import { mountMood } from '../components/mood.js';
 import {
     escapeHtml, formatDisplayDate, formatMonthTitle, formatRange, getGreeting,
-    startLoading, showToast, todayStr,
+    startLoading, showToast, todayStr, formatTime, REPEAT_LABEL,
 } from '../utils.js';
 
 const COLLAPSE_KEY = 'everlog.dash.collapsed';
@@ -32,6 +33,22 @@ function section(id, title, bodyHtml, { link = null, linkLabel = '', collapsed =
             <div class="dash-card-body">${bodyHtml}</div>
         </section>
     `;
+}
+
+/** A quiet prompt when a weekly or monthly review is due. */
+function reviewBannerHtml(reviews) {
+    if (!reviews) return '';
+    const items = [];
+    if (reviews.weekly && reviews.weekly.due) items.push({ kind: 'weekly', key: reviews.weekly.key, title: 'Time for your weekly review', sub: 'A calm look at the week: what is done, what is still open.' });
+    if (reviews.monthly && reviews.monthly.due) items.push({ kind: 'monthly', key: reviews.monthly.key, title: 'Time for your monthly review', sub: 'Close the month: tidy what is left, then reflect.' });
+    return items.map(r => `
+        <div class="review-banner">
+            <div class="review-banner-text"><i class="bi bi-journal-check"></i><div><div class="fw-semibold">${r.title}</div><div class="small text-muted-journal">${r.sub}</div></div></div>
+            <div class="review-banner-actions">
+                <button type="button" class="btn btn-sm btn-ghost-journal" data-review="${r.kind}|${r.key}" data-act="skip">Not now</button>
+                <button type="button" class="btn btn-sm btn-accent" data-review="${r.kind}|${r.key}" data-act="open">Start</button>
+            </div>
+        </div>`).join('');
 }
 
 export async function renderDashboardView(container, navigate) {
@@ -91,7 +108,7 @@ export async function renderDashboardView(container, navigate) {
             ? `<ul class="dash-list">${data.upcoming_events.map(ev => `
                 <li><span class="bujo-sym">${ev.cancelled_at ? '⊘' : '○'}</span>
                     <span class="flex-grow-1 ${ev.cancelled_at ? 'ev-cancelled' : ''}">${escapeHtml(ev.title)}</span>
-                    <span class="text-muted-journal small">${escapeHtml(ev.entry_date ? formatRange(ev.entry_date, ev.end_date) : formatMonthTitle(ev.entry_month))}</span>
+                    <span class="text-muted-journal small">${escapeHtml(ev.entry_date ? formatRange(ev.entry_date, ev.end_date) : formatMonthTitle(ev.entry_month))}${ev.entry_time ? ' · ' + escapeHtml(formatTime(ev.entry_time)) : ''}${ev.repeat_rule && ev.repeat_rule !== 'none' ? ' <i class="bi bi-arrow-repeat" title="' + escapeHtml(REPEAT_LABEL[ev.repeat_rule]) + '"></i>' : ''}</span>
                 </li>`).join('')}</ul>`
             : `<div class="dash-empty">Nothing coming up.</div>`;
 
@@ -130,6 +147,8 @@ export async function renderDashboardView(container, navigate) {
                     <div class="dash-summary">${escapeHtml(summaryBits.join(' · '))}</div>
                 </div>
 
+                ${reviewBannerHtml(data.reviews)}
+
                 <div class="dash-grid">
                     <div class="dash-main">
                         <section class="dash-card dash-today">
@@ -137,6 +156,7 @@ export async function renderDashboardView(container, navigate) {
                                 <span class="dash-card-title">Today</span>
                                 <button type="button" class="dash-link" data-go="daily">Full page <i class="bi bi-arrow-right-short"></i></button>
                             </header>
+                            <div id="dashMood" class="mb-2"></div>
                             <form id="dashQuickTask" class="dash-quick">
                                 <span class="bujo-sym">•</span>
                                 <input type="text" id="dashQuickTaskInput" placeholder="Add a task for today…" maxlength="500" autocomplete="off" aria-label="Add a task for today">
@@ -162,6 +182,21 @@ export async function renderDashboardView(container, navigate) {
                 </div>
             </div>
         `;
+
+        mountMood(document.getElementById('dashMood'), today, data.mood, { compact: true });
+
+        container.querySelectorAll('[data-review]').forEach(btn => btn.addEventListener('click', async () => {
+            const [kind, key] = btn.dataset.review.split('|');
+            if (btn.dataset.act === 'skip') {
+                try {
+                    await apiRequest('review.php', { method: 'POST', body: { action: 'finish', kind, key, status: 'skipped' } });
+                    btn.closest('.review-banner').remove();
+                } catch (err) { showToast(err.message, true); }
+            } else {
+                appState.review = { kind, key };
+                navigate('review');
+            }
+        }));
 
         // Today's tasks
         const tasksEl = document.getElementById('dashTasksList');

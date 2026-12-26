@@ -1,5 +1,6 @@
 import { apiRequest } from '../api.js';
 import { softDelete } from '../components/actions.js';
+import { openQuickAdd } from '../components/quickAdd.js';
 import { setInboxBadge } from '../components/navigation.js';
 import { escapeHtml, emptyHtml, showToast, startLoading, todayStr } from '../utils.js';
 
@@ -41,6 +42,8 @@ export async function renderInboxView(container) {
                 <div class="inbox-actions">
                     <button type="button" class="btn btn-sm btn-accent" data-act="today"><i class="bi bi-dot"></i>Task today</button>
                     <button type="button" class="btn btn-sm btn-ghost-journal" data-act="month">Task this month</button>
+                    <button type="button" class="btn btn-sm btn-ghost-journal" data-act="event"><i class="bi bi-circle me-1"></i>Event…</button>
+                    <button type="button" class="btn btn-sm btn-ghost-journal" data-act="goal"><i class="bi bi-bullseye me-1"></i>Goal…</button>
                     <button type="button" class="btn btn-sm btn-ghost-journal" data-act="keep"><i class="bi bi-check2 me-1"></i>Keep as note</button>
                     <button type="button" class="btn btn-sm btn-ghost-journal text-danger-journal" data-act="delete"><i class="bi bi-trash3"></i></button>
                 </div>`;
@@ -50,6 +53,11 @@ export async function renderInboxView(container) {
                     try {
                         if (act === 'delete') {
                             softDelete('thought', t.id, t.title || firstLine(t.content, 60), reload);
+                            return;
+                        }
+                        if (act === 'event' || act === 'goal') {
+                            // Opens the usual form with the thought as the title; the thought is filed once that is saved.
+                            openQuickAdd(act, { title: t.title || firstLine(t.content), onSaved: async () => { await markDone(t.id); } });
                             return;
                         }
                         if (act === 'today' || act === 'month') {
