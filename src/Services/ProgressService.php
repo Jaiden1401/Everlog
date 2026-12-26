@@ -43,7 +43,7 @@ class ProgressService
                 $series[] = ['month' => $m, 'pct' => $byMonth[$m] ?? null];
             }
             $habits[] = [
-                'id' => (int)$h['id'], 'name' => $h['name'], 'status' => $h['status'],
+                'id' => (int)$h['id'], 'name' => $h['name'], 'icon' => $h['icon'], 'color' => $h['color'], 'status' => $h['status'],
                 'series' => $series, 'totals' => $hist['totals'],
             ];
         }

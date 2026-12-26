@@ -29,14 +29,15 @@ export async function renderFutureLogView(container) {
         });
 
         container.innerHTML = `
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-                <div>
-                    <h2 class="h5 fw-semibold mb-0">Future Log — ${year}</h2>
-                    <div class="small text-muted-journal">Events appear on their monthly calendar. Tasks moved to a later month wait here.</div>
+            <div class="page-head">
+                <div class="min-w-0">
+                    <h2 class="page-title">Future Log</h2>
+                    <div class="page-sub">Events land on their monthly calendar. Tasks moved to a later month wait here.</div>
                 </div>
-                <div class="d-flex align-items-center gap-1">
-                    <button type="button" class="btn btn-sm btn-ghost-journal" id="prevYearBtn"><i class="bi bi-chevron-left"></i> ${year - 1}</button>
-                    <button type="button" class="btn btn-sm btn-ghost-journal" id="nextYearBtn">${year + 1} <i class="bi bi-chevron-right"></i></button>
+                <div class="date-nav date-nav-compact">
+                    <button type="button" class="date-nav-btn" id="prevYearBtn" aria-label="Previous year"><i class="bi bi-chevron-left"></i></button>
+                    <span class="date-nav-label is-static">${year}</span>
+                    <button type="button" class="date-nav-btn" id="nextYearBtn" aria-label="Next year"><i class="bi bi-chevron-right"></i></button>
                 </div>
             </div>
 

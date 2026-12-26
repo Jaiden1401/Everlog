@@ -32,8 +32,8 @@ export async function renderThoughtsView(container) {
 
         container.innerHTML = `
             <div class="mb-3">
-                <h2 class="h5 fw-semibold mb-0">Quick Thoughts</h2>
-                <div class="small text-muted-journal">Capture ideas, lessons, and things you want to remember</div>
+                <h2 class="page-title">Quick Thoughts</h2>
+                <div class="page-sub">Capture ideas, lessons, and things you want to remember</div>
             </div>
 
             <!-- Simple Quick Capture -->

@@ -1,6 +1,6 @@
 /* Everlog service worker: makes the app installable and keeps the app shell available offline.
  * Journal data (api/*) is never cached, so private content is not stored by the service worker. */
-const CACHE = 'everlog-shell-v2';
+const CACHE = 'everlog-shell-v3';
 const SHELL = [
   './',
   'index.html',

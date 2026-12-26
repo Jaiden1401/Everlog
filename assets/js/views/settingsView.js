@@ -19,8 +19,8 @@ export async function renderSettingsView(container) {
 
         container.innerHTML = `
             <div class="mb-3">
-                <h2 class="h5 fw-semibold mb-0">Settings</h2>
-                <div class="small text-muted-journal">Preferences, recurring tasks, and account security</div>
+                <h2 class="page-title">Settings</h2>
+                <div class="page-sub">Preferences, recurring tasks, and account security</div>
             </div>
 
             <div class="journal-card">

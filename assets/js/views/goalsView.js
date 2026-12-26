@@ -50,28 +50,34 @@ export async function renderGoalsView(container) {
         });
 
         container.innerHTML = `
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-                <h2 class="h5 fw-semibold mb-0">Goals</h2>
-                <button type="button" class="btn btn-sm btn-accent" id="newGoalBtn">+ New Goal</button>
+            <div class="page-head">
+                <div class="min-w-0">
+                    <h2 class="page-title">Goals</h2>
+                    <div class="page-sub">Long-term, yearly and monthly, with progress you can see</div>
+                </div>
+                <div class="head-actions">
+                    <button type="button" class="btn btn-sm btn-accent btn-add" id="newGoalBtn"><i class="bi bi-plus-lg"></i><span>Goal</span></button>
+                </div>
             </div>
 
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-                <div class="quick-type-pills">
-                    <button type="button" class="quick-type-pill ${activeGoalTab === 'long_term' ? 'active' : ''}" data-gtab="long_term">Long-Term</button>
-                    <button type="button" class="quick-type-pill ${activeGoalTab === 'annual' ? 'active' : ''}" data-gtab="annual">Annual (${year})</button>
+            <div class="tabs-row">
+                <div class="quick-type-pills" role="tablist">
+                    <button type="button" class="quick-type-pill ${activeGoalTab === 'long_term' ? 'active' : ''}" data-gtab="long_term">Long-term</button>
+                    <button type="button" class="quick-type-pill ${activeGoalTab === 'annual' ? 'active' : ''}" data-gtab="annual">Annual</button>
                     <button type="button" class="quick-type-pill ${activeGoalTab === 'monthly' ? 'active' : ''}" data-gtab="monthly">Monthly</button>
                 </div>
                 ${activeGoalTab === 'annual' ? `
-                    <div class="d-flex gap-1">
-                        <button type="button" class="btn btn-sm btn-ghost-journal" id="goalPrevYear"><i class="bi bi-chevron-left"></i></button>
-                        <button type="button" class="btn btn-sm btn-ghost-journal" id="goalNextYear"><i class="bi bi-chevron-right"></i></button>
+                    <div class="date-nav date-nav-compact">
+                        <button type="button" class="date-nav-btn" id="goalPrevYear" aria-label="Previous year"><i class="bi bi-chevron-left"></i></button>
+                        <span class="date-nav-label is-static">${year}</span>
+                        <button type="button" class="date-nav-btn" id="goalNextYear" aria-label="Next year"><i class="bi bi-chevron-right"></i></button>
                     </div>
                 ` : ''}
                 ${activeGoalTab === 'monthly' ? `
-                    <div class="d-flex align-items-center gap-1">
-                        <button type="button" class="btn btn-sm btn-ghost-journal" id="goalPrevMonth"><i class="bi bi-chevron-left"></i></button>
-                        <span class="small fw-semibold px-1">${escapeHtml(monthLabel(goalMonth))}</span>
-                        <button type="button" class="btn btn-sm btn-ghost-journal" id="goalNextMonth"><i class="bi bi-chevron-right"></i></button>
+                    <div class="date-nav date-nav-compact">
+                        <button type="button" class="date-nav-btn" id="goalPrevMonth" aria-label="Previous month"><i class="bi bi-chevron-left"></i></button>
+                        <span class="date-nav-label is-static">${escapeHtml(monthLabel(goalMonth))}</span>
+                        <button type="button" class="date-nav-btn" id="goalNextMonth" aria-label="Next month"><i class="bi bi-chevron-right"></i></button>
                     </div>
                 ` : ''}
             </div>

@@ -66,3 +66,6 @@ All mutating (`POST`/`PUT`) requests require a valid session cookie and `X-CSRF-
 - `search.php?q=` searches tasks, events/notes, thoughts, goals and habits (min 2 characters). `#tag` matches `#hashtags` written in any text plus thought tags. `search.php?action=on_this_day` returns past years' entries, completed tasks and thoughts for today's date.
 - `progress.php` (GET): 12-month habit series, goal counts / active goals with progress history / completed goals, and monthly activity totals.
 - `thoughts.php?inbox=1` lists unfiled thoughts; action `process` (`id`, `processed`) files or un-files one. `dashboard.php` adds `inbox_count` and `on_this_day`.
+
+### Design pass
+- `habits.php` create/update accept `icon` (emoji or `bi-…`) and `color` (`#rrggbb`); habits in every response carry both. `dashboard.php` now picks the featured thought from favourites (otherwise any), steady for the day.

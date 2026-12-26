@@ -55,7 +55,12 @@ try {
 
     $upcomingEvents = $app->getUpcomingEvents($userId, $date, $month);
     $thoughts = $app->thoughts()->listThoughts($userId, null, null, false);
-    $featuredThought = $thoughts[0] ?? null;
+    // Resurface something: favourites first, otherwise anything; the pick is steady for the whole day.
+    $pool = array_values(array_filter($thoughts, fn($t) => !empty($t['is_pinned'])));
+    if (!$pool) {
+        $pool = $thoughts;
+    }
+    $featuredThought = $pool ? $pool[abs(crc32($date)) % count($pool)] : null;
     $inboxCount = $app->thoughts()->inboxCount($userId);
     $onThisDay = $app->search()->onThisDay($userId, $date, 5);
 

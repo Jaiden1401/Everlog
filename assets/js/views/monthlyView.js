@@ -3,6 +3,8 @@ import { appState } from '../state.js';
 import { renderTaskRow } from '../components/taskItem.js';
 import { bindRowMenu, menuButtonHtml, softDelete, openAppModal } from '../components/actions.js';
 import { openQuickAdd } from '../components/quickAdd.js';
+import { segHtml, wireSeg, dateNavHtml } from '../components/composer.js';
+import { habitIconHtml, habitColor } from '../components/habitIcon.js';
 import { openGoalDetailModal } from './goalsView.js';
 import { addMonths, bujoSymbol, currentMonthStr, escapeHtml, formatDisplayDate, formatMonthTitle, formatRange, emptyHtml, showToast, todayStr, startLoading } from '../utils.js';
 
@@ -40,6 +42,11 @@ export async function renderMonthlyView(container, navigate) {
                 || a.id - b.id)[0];
         };
 
+        const habitsShown = habits.filter(h => h.status === 'active').slice(0, 6);
+        const legendHtml = habitsShown.length
+            ? `<div class="habit-legend">${habitsShown.map(h => `<span class="habit-legend-item">${habitIconHtml(h, 'xs')}${escapeHtml(h.name)}</span>`).join('')}</div>`
+            : '';
+
         let calendarRowsHtml = '';
         for (let day = 1; day <= daysInMonth; day++) {
             const dStr = `${month}-${String(day).padStart(2, '0')}`;
@@ -50,10 +57,10 @@ export async function renderMonthlyView(container, navigate) {
             const isToday = dStr === today;
             const headline = dayEvents.length ? pickHeadline(dStr, dayEvents) : null;
 
-            const habitDots = habits.slice(0, 6).map(h => {
+            const habitDots = habitsShown.map(h => {
                 const l = h.logs ? h.logs[dStr] : null;
                 const st = l ? l.status : '';
-                return `<span class="habit-dot ${st}" title="${escapeHtml(h.name)}: ${st || 'unlogged'}"></span>`;
+                return `<span class="hmark ${st ? 'is-' + st : ''}" style="--hc:${habitColor(h)}" title="${escapeHtml(h.name)}: ${st || 'not logged'}">${st === 'relapse' ? '<i class="bi bi-x-lg"></i>' : (st === 'completed' || st === 'partial' ? habitIconHtml(h, 'xs') : '<i class="hdot"></i>')}</span>`;
             }).join('');
 
             let rangeCls = '';
@@ -63,7 +70,7 @@ export async function renderMonthlyView(container, navigate) {
 
             calendarRowsHtml += `
                 <div class="month-day-row ${isToday ? 'is-today' : ''} ${rangeCls}" data-open-date="${dStr}">
-                    <div class="month-day-num">${String(day).padStart(2, '0')} <span class="text-muted-journal" style="font-size:0.72rem;">${wd}</span></div>
+                    <div class="month-day-num">${String(day).padStart(2, '0')} <span class="month-day-wd">${wd}</span></div>
                     <div class="d-flex align-items-center gap-1 min-w-0">
                         <div class="small text-truncate">
                             ${headline
@@ -72,7 +79,7 @@ export async function renderMonthlyView(container, navigate) {
                         </div>
                         ${dayEvents.length > 1 ? `<button type="button" class="day-more" data-more="${dStr}" title="Choose which to show" aria-label="${dayEvents.length} entries on this day, choose which to show">+${dayEvents.length - 1}</button>` : ''}
                     </div>
-                    <div class="d-flex align-items-center gap-1">${habitDots}</div>
+                    <div class="hmarks">${habitDots}</div>
                 </div>
             `;
         }
@@ -80,16 +87,12 @@ export async function renderMonthlyView(container, navigate) {
         const refl = data.reflection || {};
 
         container.innerHTML = `
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-                <div>
-                    <h2 class="h5 fw-semibold mb-0">${escapeHtml(formatMonthTitle(month))}</h2>
-                    <div class="small text-muted-journal">Monthly Calendar, Tasks &amp; Reflection</div>
+            <div class="page-head">
+                <div class="min-w-0">
+                    <h2 class="page-title">${escapeHtml(formatMonthTitle(month))}</h2>
+                    <div class="page-sub">Calendar, tasks &amp; reflection</div>
                 </div>
-                <div class="d-flex align-items-center gap-1">
-                    <button type="button" class="btn btn-sm btn-ghost-journal" id="prevMonthBtn"><i class="bi bi-chevron-left"></i></button>
-                    <input type="month" id="monthPicker" class="form-control form-control-sm journal-input" value="${month}" style="width:auto;">
-                    <button type="button" class="btn btn-sm btn-ghost-journal" id="nextMonthBtn"><i class="bi bi-chevron-right"></i></button>
-                </div>
+                ${dateNavHtml({ prevId: 'prevMonthBtn', nextId: 'nextMonthBtn', inputId: 'monthPicker', type: 'month', value: month })}
             </div>
 
             <div class="row g-3">
@@ -100,6 +103,7 @@ export async function renderMonthlyView(container, navigate) {
                             <h3 class="journal-card-title">Monthly Calendar</h3>
                             <span class="small text-muted-journal">Tap a day to open</span>
                         </div>
+                        ${legendHtml}
                         ${undated.length ? `<div class="small text-muted-journal mb-2">No fixed day: ${undated.map(ev => escapeHtml(ev.title)).join(' · ')}</div>` : ''}
                         <div>${calendarRowsHtml}</div>
                     </div>
@@ -136,27 +140,19 @@ export async function renderMonthlyView(container, navigate) {
                         <div class="journal-card-header">
                             <h3 class="journal-card-title">Monthly Task List</h3>
                         </div>
-                        <form id="monthlyTaskForm" class="row g-2 mb-3">
-                            <div class="col">
-                                <input type="text" id="monthlyTaskTitle" class="form-control form-control-sm journal-input" placeholder="Add a monthly task..." required>
+                        <form id="monthlyTaskForm" class="composer composer-flat">
+                            <div class="composer-row">
+                                <input type="text" id="monthlyTaskTitle" class="composer-input" placeholder="Add a task for this month…" required maxlength="500" autocomplete="off" aria-label="Add a monthly task">
+                                <button type="submit" class="composer-send" aria-label="Add"><i class="bi bi-arrow-up"></i></button>
                             </div>
-                            <div class="col-auto">
-                                <select id="monthlyTaskPrio" class="form-select form-select-sm journal-input">
-                                    <option value="high">High</option>
-                                    <option value="medium" selected>Med</option>
-                                    <option value="low">Low</option>
-                                </select>
-                            </div>
-                            <div class="col-auto">
-                                <input type="date" id="monthlyTaskDue" class="form-control form-control-sm journal-input" title="Optional due date">
-                            </div>
-                            <div class="col-auto d-flex align-items-center">
-                                <label class="form-check-label small text-muted-journal d-flex align-items-center gap-1" title="Repeat every month">
-                                    <input type="checkbox" class="form-check-input m-0" id="monthlyTaskRepeat"><i class="bi bi-arrow-repeat"></i>
-                                </label>
-                            </div>
-                            <div class="col-auto">
-                                <button type="submit" class="btn btn-sm btn-accent">Add</button>
+                            <div class="composer-opts">
+                                ${segHtml('monthlyPrioSeg', [{ value: 'high', label: 'High' }, { value: 'medium', label: 'Med' }, { value: 'low', label: 'Low' }], 'medium')}
+                                <div class="composer-extra">
+                                    <input type="date" id="monthlyTaskDue" class="journal-input form-control-sm" placeholder="Due date" title="Optional due date">
+                                    <label class="chip-toggle" title="Repeat every month">
+                                        <input type="checkbox" id="monthlyTaskRepeat"><span><i class="bi bi-arrow-repeat"></i> Repeat</span>
+                                    </label>
+                                </div>
                             </div>
                         </form>
                         <div id="monthlyTasksList"></div>
@@ -289,6 +285,7 @@ export async function renderMonthlyView(container, navigate) {
         });
 
         // Add Monthly Task
+        const monthlyPrio = wireSeg(container, 'monthlyPrioSeg');
         document.getElementById('monthlyTaskForm').addEventListener('submit', async (e) => {
             e.preventDefault();
             try {
@@ -298,7 +295,7 @@ export async function renderMonthlyView(container, navigate) {
                     body: {
                         action: 'create',
                         title: document.getElementById('monthlyTaskTitle').value.trim(),
-                        priority: document.getElementById('monthlyTaskPrio').value,
+                        priority: monthlyPrio(),
                         origin_type: 'monthly',
                         origin_month: month,
                         due_date: dueVal,

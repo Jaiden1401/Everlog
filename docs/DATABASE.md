@@ -44,3 +44,6 @@ Uses columns/tables from 001: `goal_months (goal_id, month_key)` assigns a goal 
 
 ## Phase 4 (migration 003)
 `thoughts.processed_at` is NULL while a thought sits in the Inbox. Existing thoughts are marked processed by the migration. Hashtags are not stored: they are parsed from text at search time. The paper/dark appearance is a per-device setting kept in the browser, not the database.
+
+## Migration 004 (habit icons)
+`habits.icon` holds an emoji or a line-icon name (`bi-moon-stars`); `habits.color` a hex colour. Both are optional; a habit without them shows a coloured initial.

@@ -41,7 +41,20 @@ export function initNavigation(onNavigate) {
     });
 }
 
+const DOW = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+
+/** The header's Today button shows the real weekday and date. */
+export function updateTodayBadge() {
+    const btn = document.getElementById('jumpTodayBtn');
+    if (!btn) return;
+    const [y, m, d] = todayStr().split('-').map(Number);
+    const dow = DOW[new Date(y, m - 1, d).getDay()];
+    btn.innerHTML = `<span class="today-badge"><span class="tb-dow">${dow}</span><span class="tb-day">${d}</span></span>`;
+    btn.setAttribute('aria-label', `Go to today, ${dow} ${d}`);
+}
+
 export function setActiveNav(view, title, subtitle = 'Everlog') {
+    updateTodayBadge();
     document.getElementById('headerTitle').textContent = title;
     document.getElementById('headerSubtitle').textContent = subtitle;
     document.querySelectorAll('.drawer-link[data-view]').forEach(btn => {

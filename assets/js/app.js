@@ -4,6 +4,7 @@ import { initNavigation, setActiveNav } from './components/navigation.js';
 import { initQuickAdd } from './components/quickAdd.js';
 import { initSearch } from './components/search.js';
 import { initTags } from './components/tags.js';
+import { initPickers } from './components/pickers.js';
 import { applyTheme } from './theme.js';
 import { renderInboxView } from './views/inboxView.js';
 import { renderProgressView } from './views/progressView.js';
@@ -42,6 +43,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     applyTheme();
     initQuickAdd(() => refreshView());
     initSearch(navigate);
+    initPickers([document.body]);
     initTags([document.getElementById('viewContainer'), document.getElementById('appModalBody')]);
     registerServiceWorker();
 

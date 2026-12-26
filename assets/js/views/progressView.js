@@ -1,5 +1,6 @@
 import { apiRequest } from '../api.js';
 import { escapeHtml, emptyHtml, formatMonthTitle, startLoading } from '../utils.js';
+import { habitIconHtml, habitColor } from '../components/habitIcon.js';
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const mShort = (m) => MONTH_SHORT[Number(m.slice(5, 7)) - 1];
@@ -13,6 +14,16 @@ function bars(series, valueKey = 'pct', max = 100, height = 56) {
             <div class="trend-bar"><div class="trend-fill ${has ? '' : 'is-empty'}" style="height:${has ? Math.max(3, pct) : 0}%"></div></div>
             <div class="trend-label">${mShort(p.month)}</div></div>`;
     }).join('')}</div>`;
+}
+
+function barChart(series) {
+    const max = Math.max(1, ...series.map(p => p.v));
+    return `<div class="bar-chart">${series.map(p => `
+        <div class="bar-col" title="${escapeHtml(formatMonthTitle(p.month))}: ${p.v}">
+            <span class="bar-val">${p.v || ''}</span>
+            <div class="bar-track"><div class="bar-fill" style="height:${p.v ? Math.max(4, (p.v / max) * 100) : 0}%"></div></div>
+            <span class="bar-label">${mShort(p.month)}</span>
+        </div>`).join('')}</div>`;
 }
 
 function sparkline(series) {
@@ -38,8 +49,8 @@ export async function renderProgressView(container) {
 
         container.innerHTML = `
             <div class="mb-3">
-                <h2 class="h5 fw-semibold mb-0">Progress</h2>
-                <div class="small text-muted-journal">How far you've come over the last 12 months</div>
+                <h2 class="page-title">Progress</h2>
+                <div class="page-sub">How far you've come over the last 12 months</div>
             </div>
 
             <div class="stat-row">
@@ -50,14 +61,20 @@ export async function renderProgressView(container) {
             </div>
 
             <div class="journal-card">
-                <h3 class="journal-card-title mb-3">Habits — days done each month</h3>
+                <h3 class="journal-card-title mb-3">Habits <span class="page-sub">· share of days done each month</span></h3>
                 ${d.habits.length ? d.habits.map(h => `
-                    <div class="progress-habit">
-                        <div class="d-flex justify-content-between small mb-1">
-                            <span class="fw-semibold">${escapeHtml(h.name)}${h.status !== 'active' ? ` <span class="tag-pill">${escapeHtml(h.status)}</span>` : ''}</span>
-                            <span class="text-muted-journal">${h.totals.completed} done in total</span>
+                    <div class="progress-habit" style="--hc:${habitColor(h)}">
+                        <div class="progress-habit-head">
+                            ${habitIconHtml(h, 'sm')}
+                            <span class="progress-habit-name">${escapeHtml(h.name)}</span>
+                            ${h.status !== 'active' ? `<span class="tag-pill">${escapeHtml(h.status)}</span>` : ''}
+                            <span class="progress-habit-total">${h.totals.completed} done</span>
                         </div>
-                        ${bars(h.series)}
+                        <div class="heat-strip">${h.series.map(p => `
+                            <div class="heat-cell" title="${escapeHtml(formatMonthTitle(p.month))}: ${p.pct === null ? 'no data' : p.pct + '%'}">
+                                <div class="heat-box ${p.pct === null ? 'is-empty' : ''}" style="--v:${p.pct === null ? 0 : Math.max(8, p.pct)}">${p.pct === null ? '' : p.pct}</div>
+                                <div class="heat-label">${mShort(p.month)}</div>
+                            </div>`).join('')}</div>
                     </div>`).join('') : emptyHtml('No habits yet.')}
             </div>
 
@@ -65,9 +82,9 @@ export async function renderProgressView(container) {
                 <h3 class="journal-card-title mb-3">Goals in progress</h3>
                 ${d.goals.active.length ? d.goals.active.map(g => `
                     <div class="progress-goal">
-                        <div class="d-flex justify-content-between small mb-1 gap-2">
-                            <span class="fw-semibold">${escapeHtml(g.title)}${g.habit ? ` <span class="tag-pill"><i class="bi bi-arrow-repeat me-1"></i>${escapeHtml(g.habit)}</span>` : ''}</span>
-                            <span>${g.progress_pct}%</span>
+                        <div class="progress-goal-head">
+                            <span class="progress-goal-title">${escapeHtml(g.title)}${g.habit ? ` <span class="tag-pill"><i class="bi bi-arrow-repeat me-1"></i>${escapeHtml(g.habit)}</span>` : ''}</span>
+                            <span class="progress-goal-pct">${g.progress_pct}%</span>
                         </div>
                         <div class="progress-journal mb-1"><div class="progress-journal-bar" style="width:${g.progress_pct}%"></div></div>
                         ${!g.habit ? sparkline(g.series) : ''}
@@ -86,7 +103,7 @@ export async function renderProgressView(container) {
 
             <div class="journal-card">
                 <h3 class="journal-card-title mb-3">Tasks completed</h3>
-                ${bars(d.activity.map(a => ({ month: a.month, v: a.tasks_done })), 'v', Math.max(1, ...d.activity.map(a => a.tasks_done)))}
+                ${barChart(d.activity.map(a => ({ month: a.month, v: a.tasks_done })))}
             </div>`;
     } catch (err) {
         container.innerHTML = `<div class="alert-journal">${escapeHtml(err.message)}</div>`;

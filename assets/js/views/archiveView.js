@@ -11,8 +11,8 @@ export async function renderArchiveView(container, navigate) {
 
         container.innerHTML = `
             <div class="mb-3">
-                <h2 class="h5 fw-semibold mb-0">Journal Archive</h2>
-                <div class="small text-muted-journal">Browse past years, months, goals, and search your history</div>
+                <h2 class="page-title">Journal Archive</h2>
+                <div class="page-sub">Browse past years, months, goals, and search your history</div>
             </div>
 
             <div class="journal-card">

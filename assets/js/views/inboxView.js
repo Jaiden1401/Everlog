@@ -18,8 +18,8 @@ export async function renderInboxView(container) {
 
         container.innerHTML = `
             <div class="mb-3">
-                <h2 class="h5 fw-semibold mb-0">Inbox</h2>
-                <div class="small text-muted-journal">Anything you jotted down quickly lands here. File it, or keep it as a note.</div>
+                <h2 class="page-title">Inbox</h2>
+                <div class="page-sub">Anything you jotted down quickly lands here. File it, or keep it as a note.</div>
             </div>
             <div id="inboxList"></div>`;
 

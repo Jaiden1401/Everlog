@@ -249,6 +249,8 @@ CREATE TABLE IF NOT EXISTS `habits` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `user_id` INT UNSIGNED NOT NULL,
   `name` VARCHAR(255) NOT NULL,
+  `icon` VARCHAR(40) NULL DEFAULT NULL,
+  `color` CHAR(7) NULL DEFAULT NULL,
   `description` TEXT NULL,
   `habit_type` ENUM('binary', 'frequency', 'quantity', 'reduce') NOT NULL DEFAULT 'binary',
   `target_value` DECIMAL(10, 2) NOT NULL DEFAULT 1.00,
@@ -392,3 +394,4 @@ INSERT IGNORE INTO `schema_migrations` (`name`) VALUES ('001_phase1_foundations.
 INSERT IGNORE INTO `schema_migrations` (`name`) VALUES ('002_phase2_calendar_ranges.sql');
 
 INSERT IGNORE INTO `schema_migrations` (`name`) VALUES ('003_phase4_inbox.sql');
+INSERT IGNORE INTO `schema_migrations` (`name`) VALUES ('004_habit_icons.sql');

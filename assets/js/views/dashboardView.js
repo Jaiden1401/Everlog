@@ -2,6 +2,8 @@ import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
 import { renderTaskRow } from '../components/taskItem.js';
 import { setInboxBadge } from '../components/navigation.js';
+import { habitIconHtml, habitColor } from '../components/habitIcon.js';
+import { openAppModal } from '../components/actions.js';
 import {
     escapeHtml, formatDisplayDate, formatMonthTitle, formatRange, getGreeting,
     startLoading, showToast, todayStr,
@@ -93,10 +95,11 @@ export async function renderDashboardView(container, navigate) {
 
         const th = data.featured_thought;
         const thoughtBody = th
-            ? `<blockquote class="dash-thought">
-                    ${th.title ? `<div class="fw-semibold mb-1">${escapeHtml(th.title)}</div>` : ''}
-                    <div>${escapeHtml(th.content)}</div>
-               </blockquote>`
+            ? `<button type="button" class="dash-thought" id="dashThought" aria-label="Open this thought">
+                    ${th.title ? `<span class="dash-thought-title">${escapeHtml(th.title)}</span>` : ''}
+                    <span class="dash-thought-text">${escapeHtml(th.content)}</span>
+                    <span class="dash-thought-date">${escapeHtml(formatDisplayDate((th.captured_at || '').slice(0, 10)))}</span>
+               </button>`
             : `<div class="dash-empty">Thoughts you capture will resurface here.</div>`;
 
         const inboxCount = Number(data.inbox_count || 0);
@@ -138,7 +141,7 @@ export async function renderDashboardView(container, navigate) {
 
                             ${habits.length ? `
                                 <div class="dash-subhead mt-3">Habits</div>
-                                <div class="habit-chips" id="dashHabitChips"></div>` : ''}
+                                <div class="habit-list" id="dashHabitChips"></div>` : ''}
                         </section>
                     </div>
 
@@ -147,7 +150,7 @@ export async function renderDashboardView(container, navigate) {
                         ${section('events', 'Coming up', eventsBody, { link: 'future', linkLabel: 'Future log', collapsed: collapsed.has('events') })}
                         ${section('goals', 'Goals', goalsBody, { link: 'goals', linkLabel: 'All goals', collapsed: collapsed.has('goals') })}
                         ${inboxCount ? section('inbox', 'Inbox', inboxBody, { link: 'inbox', linkLabel: 'File them', collapsed: false, count: inboxCount }) : ''}
-                        ${section('thought', 'A thought to remember', thoughtBody, { link: 'thoughts', linkLabel: 'Thoughts', collapsed: collapsed.has('thought') })}
+                        ${section('thought', 'A thought to remember', thoughtBody, { link: 'thoughts', linkLabel: 'All thoughts', collapsed: collapsed.has('thought') })}
                         ${otd.length ? section('otd', 'On this day', otdBody, { collapsed: collapsed.has('otd') }) : ''}
                     </div>
                 </div>
@@ -187,6 +190,20 @@ export async function renderDashboardView(container, navigate) {
             habits.forEach(h => chipsEl.appendChild(buildHabitChip(h, today, refresh)));
         }
 
+        const thEl = document.getElementById('dashThought');
+        if (thEl && th) {
+            thEl.addEventListener('click', () => {
+                const { modal, body } = openAppModal(th.title || 'A thought to remember');
+                body.innerHTML = `
+                    <div class="thought-full">${escapeHtml(th.content)}</div>
+                    ${(th.tags || []).length ? `<div class="mt-2">${th.tags.map(g => `<span class="tag-pill me-1">#${escapeHtml(g)}</span>`).join('')}</div>` : ''}
+                    <div class="small text-muted-journal mt-3">${escapeHtml(formatDisplayDate((th.captured_at || '').slice(0, 10)))}</div>
+                    <button type="button" class="btn btn-sm btn-ghost-journal mt-3" id="thoughtOpenAll">Open all thoughts</button>`;
+                body.querySelector('#thoughtOpenAll').addEventListener('click', () => { modal.hide(); navigate('thoughts'); });
+                modal.show();
+            });
+        }
+
         // Navigation + collapsing
         container.querySelectorAll('[data-go]').forEach(btn => {
             btn.addEventListener('click', () => {
@@ -213,7 +230,8 @@ export async function renderDashboardView(container, navigate) {
 
 function buildHabitChip(h, today, refresh) {
     const wrap = document.createElement('div');
-    wrap.className = 'habit-chip-wrap';
+    wrap.className = 'habit-row';
+    wrap.style.setProperty('--hc', habitColor(h));
     const log = h.logs ? h.logs[today] : null;
     const isReduce = h.habit_type === 'reduce';
     const done = !!log && (log.status === 'completed' || log.status === 'partial');
@@ -221,11 +239,14 @@ function buildHabitChip(h, today, refresh) {
 
     wrap.innerHTML = `
         <button type="button" class="habit-chip ${done ? 'is-done' : ''} ${relapsed ? 'is-relapse' : ''}" aria-pressed="${done}">
-            <span class="habit-chip-box"><i class="bi ${relapsed ? 'bi-x' : 'bi-check-lg'}"></i></span>
-            <span class="habit-chip-name">${escapeHtml(h.name)}</span>
-            ${isReduce ? '<span class="habit-chip-tag">clean day</span>' : ''}
+            ${habitIconHtml(h, 'md')}
+            <span class="habit-chip-text">
+                <span class="habit-chip-name">${escapeHtml(h.name)}</span>
+                ${isReduce ? '<span class="habit-chip-tag">' + (relapsed ? 'Slipped today' : 'Mark a clean day') + '</span>' : ''}
+            </span>
+            <span class="habit-chip-box"><i class="bi ${relapsed ? 'bi-x-lg' : 'bi-check-lg'}"></i></span>
         </button>
-        ${isReduce && !relapsed ? `<button type="button" class="habit-relapse-btn" title="Record a relapse" aria-label="Record a relapse for ${escapeHtml(h.name)}"><i class="bi bi-arrow-counterclockwise"></i></button>` : ''}
+        ${isReduce && !relapsed && !done ? `<button type="button" class="habit-slip" aria-label="Record a slip for ${escapeHtml(h.name)}">Slipped</button>` : ''}
     `;
 
     const chip = wrap.querySelector('.habit-chip');
@@ -236,7 +257,7 @@ function buildHabitChip(h, today, refresh) {
         // Optimistic flip, roll back on error
         chip.classList.toggle('is-done', !wasDone);
         chip.classList.remove('is-relapse');
-        chip.querySelector('i').className = 'bi bi-check-lg';
+        chip.querySelector('.habit-chip-box i').className = 'bi bi-check-lg';
         try {
             if (wasDone) {
                 await apiRequest('habits.php', { method: 'POST', body: { action: 'clear_log', habit_id: h.id, log_date: today } });
@@ -255,7 +276,7 @@ function buildHabitChip(h, today, refresh) {
         }
     });
 
-    const rel = wrap.querySelector('.habit-relapse-btn');
+    const rel = wrap.querySelector('.habit-slip');
     if (rel) {
         rel.addEventListener('click', async () => {
             try {

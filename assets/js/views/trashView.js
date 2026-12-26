@@ -23,8 +23,8 @@ export async function renderTrashView(container) {
         container.innerHTML = `
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
                 <div>
-                    <h2 class="h5 fw-semibold mb-0">Trash</h2>
-                    <div class="small text-muted-journal">Deleted items wait here. Restore them, or remove them for good.</div>
+                    <h2 class="page-title">Trash</h2>
+                    <div class="page-sub">Deleted items wait here. Restore them, or remove them for good.</div>
                 </div>
                 ${items.length ? `<button type="button" class="btn btn-sm btn-ghost-journal text-danger-journal" id="emptyTrashBtn"><i class="bi bi-trash3 me-1"></i>Empty trash</button>` : ''}
             </div>

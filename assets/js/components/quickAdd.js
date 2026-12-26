@@ -1,6 +1,7 @@
 import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
 import { showToast, todayStr, currentMonthStr, escapeHtml } from '../utils.js';
+import { mountIconPicker } from './habitIcon.js';
 
 /**
  * Quick Add: tapping + fans out one small button per type. Each opens a form for just that type.
@@ -10,6 +11,7 @@ let qaModal = null;
 let currentQaType = 'task';
 let onSavedCallback = null;
 let currentPreset = {};
+let habitPicker = null;
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const TYPE_META = {
@@ -278,6 +280,10 @@ function renderQuickAddFields() {
             <div class="mb-3">
                 <input type="text" id="qaHabitName" class="form-control journal-input" placeholder="e.g. In bed by 10pm" required maxlength="255" autocomplete="off">
             </div>
+            <details class="mb-3 icon-details">
+                <summary class="small text-muted-journal"><i class="bi bi-emoji-smile me-1"></i>Icon &amp; colour (optional)</summary>
+                <div id="qaHabitIcon" class="pt-2"></div>
+            </details>
             <div class="row g-2 mb-3">
                 <div class="col-6">
                     <label class="form-label small text-muted-journal">Kind</label>
@@ -307,6 +313,8 @@ function renderQuickAddFields() {
                 </div>
             </div>
         `;
+        habitPicker = mountIconPicker(container.querySelector('#qaHabitIcon'), {});
+        container.querySelector('#qaHabitName').addEventListener('input', (ev) => habitPicker.setName(ev.target.value.trim()));
     }
 }
 
@@ -435,6 +443,7 @@ async function handleQuickAddSubmit(e) {
                     action: 'create',
                     name: document.getElementById('qaHabitName').value.trim(),
                     habit_type: document.getElementById('qaHabitType').value,
+                    ...habitPicker.get(),
                     scope,
                     specific_month: scope === 'month_specific' ? month : null,
                     target_value: Number(document.getElementById('qaHabitTarget').value || 1),

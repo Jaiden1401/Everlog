@@ -2,7 +2,12 @@ import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
 import { softDelete } from '../components/actions.js';
 import { openGoalDetailModal } from './goalsView.js';
+import { openQuickAdd } from '../components/quickAdd.js';
+import { habitIconHtml, habitColor, mountIconPicker } from '../components/habitIcon.js';
 import { addMonths, currentMonthStr, escapeHtml, formatMonthTitle, emptyHtml, showToast, todayStr, startLoading } from '../utils.js';
+
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const KIND_LABEL = { binary: 'Done / not done', frequency: 'Times per period', quantity: 'Quantity', reduce: 'Reduce / avoid' };
 
 export async function renderHabitsView(container) {
     const month = appState.currentMonth || currentMonthStr();
@@ -18,15 +23,18 @@ export async function renderHabitsView(container) {
         const daysInMonth = new Date(y, m, 0).getDate();
 
         container.innerHTML = `
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-                <div>
-                    <h2 class="h5 fw-semibold mb-0">Habits — ${escapeHtml(formatMonthTitle(month))}</h2>
-                    <div class="small text-muted-journal">Consistency and awareness over time, without streak pressure</div>
+            <div class="page-head">
+                <div class="min-w-0">
+                    <h2 class="page-title">Habits</h2>
+                    <div class="page-sub">${escapeHtml(formatMonthTitle(month))} · awareness over time, no streak pressure</div>
                 </div>
-                <div class="d-flex align-items-center gap-1">
-                    <button type="button" class="btn btn-sm btn-ghost-journal" id="habPrevMo"><i class="bi bi-chevron-left"></i></button>
-                    <button type="button" class="btn btn-sm btn-ghost-journal" id="habNextMo"><i class="bi bi-chevron-right"></i></button>
-                    <button type="button" class="btn btn-sm btn-accent ms-1" id="newHabitBtn">+ Habit</button>
+                <div class="head-actions">
+                    <div class="date-nav date-nav-compact">
+                        <button type="button" class="date-nav-btn" id="habPrevMo" aria-label="Previous month"><i class="bi bi-chevron-left"></i></button>
+                        <button type="button" class="date-nav-label" id="habThisMo" title="Back to this month">${MONTH_SHORT[m - 1]} ${y}</button>
+                        <button type="button" class="date-nav-btn" id="habNextMo" aria-label="Next month"><i class="bi bi-chevron-right"></i></button>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-accent btn-add" id="newHabitBtn"><i class="bi bi-plus-lg"></i><span>Habit</span></button>
                 </div>
             </div>
 
@@ -41,7 +49,8 @@ export async function renderHabitsView(container) {
             appState.currentMonth = addMonths(month, 1);
             reload();
         });
-        document.getElementById('newHabitBtn').addEventListener('click', () => openCreateHabitModal(month, reload));
+        document.getElementById('habThisMo').addEventListener('click', () => { appState.currentMonth = currentMonthStr(); reload(); });
+        document.getElementById('newHabitBtn').addEventListener('click', () => openQuickAdd('habit'));
 
         const cardsEl = document.getElementById('habitsCards');
         if (habits.length === 0) {
@@ -69,30 +78,26 @@ export async function renderHabitsView(container) {
             }
 
             const card = document.createElement('div');
-            card.className = 'journal-card';
+            card.className = 'journal-card habit-card';
+            card.style.setProperty('--hc', habitColor(h));
             card.innerHTML = `
-                <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-                    <div>
-                        <div class="fw-semibold">${escapeHtml(h.name)} <span class="tag-pill ms-1">${escapeHtml(h.habit_type)}</span> <span class="tag-pill">${escapeHtml(h.scope === 'permanent' ? 'Permanent' : 'Month')}</span></div>
-                        ${h.description ? `<div class="small text-muted-journal">${escapeHtml(h.description)}</div>` : ''}
+                <div class="habit-head">
+                    ${habitIconHtml(h, 'lg')}
+                    <div class="habit-head-main">
+                        <div class="habit-name">${escapeHtml(h.name)}${h.status !== 'active' ? ` <span class="tag-pill text-capitalize">${escapeHtml(h.status)}</span>` : ''}</div>
+                        <div class="habit-sub">${KIND_LABEL[h.habit_type] || h.habit_type} · <strong>${monthDone}</strong> ${h.habit_type === 'reduce' ? 'clean days' : 'done'} this month${h.habit_type === 'reduce' ? ` · <strong>${monthRelapse}</strong> relapse${monthRelapse === 1 ? '' : 's'}` : ''} · ${h.stats.total_completed} all time</div>
+                        ${h.description ? `<div class="habit-desc">${escapeHtml(h.description)}</div>` : ''}
                         ${(h.linked_goals || []).length ? `<div class="d-flex flex-wrap gap-1 mt-1">${h.linked_goals.map(g =>
                             `<button type="button" class="tag-pill goal-chip" data-gid="${g.id}"><i class="bi bi-bullseye me-1"></i>${escapeHtml(g.title)}</button>`).join('')}</div>` : ''}
                     </div>
-                    <div class="d-flex gap-1">
-                        <button type="button" class="icon-btn btn-habit-history" title="History over time"><i class="bi bi-bar-chart-line"></i></button>
-                        <span class="tag-pill text-capitalize">${escapeHtml(h.status)}</span>
-                        <button type="button" class="icon-btn btn-edit-habit" title="Edit / Pause / Archive"><i class="bi bi-sliders"></i></button>
+                    <div class="habit-head-actions">
+                        <button type="button" class="icon-btn icon-btn-sm btn-habit-history" title="History over time" aria-label="History"><i class="bi bi-bar-chart-line"></i></button>
+                        <button type="button" class="icon-btn icon-btn-sm btn-edit-habit" title="Edit, pause or archive" aria-label="Edit habit"><i class="bi bi-three-dots"></i></button>
                     </div>
                 </div>
 
-                <div class="small text-muted-journal mb-2">
-                    This month: <strong>${monthDone}</strong> ${h.habit_type === 'reduce' ? 'clean days' : 'completed'}
-                    ${h.habit_type === 'reduce' ? ` · <strong>${monthRelapse}</strong> relapses` : ''}
-                    · All-time logged: <strong>${h.stats.total_logged}</strong> days (${h.stats.total_completed} successful)
-                </div>
-
                 <div class="habit-day-grid mb-2">${dotsHtml}</div>
-                <div class="small text-muted-journal mb-3">Tap any past day to record or change it.</div>
+                <div class="habit-hint">Tap any past day to record or change it.</div>
 
                 <div class="d-flex flex-wrap gap-2">
                     <button type="button" class="btn btn-sm ${todayDone ? 'btn-ghost-journal' : 'btn-accent'} btn-log-today">${todayDone ? '✓ Done today (tap to undo)' : (h.habit_type === 'reduce' ? 'Log clean day today' : 'Done today')}</button>
@@ -139,7 +144,6 @@ export async function renderHabitsView(container) {
     }
 }
 
-const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 async function openHabitHistoryModal(habit) {
     const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('appModal'));
@@ -247,74 +251,6 @@ function openLogHabitModal(habit, date, onDone, defaultStatus = 'completed') {
     modal.show();
 }
 
-function openCreateHabitModal(month, onDone) {
-    const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('appModal'));
-    document.getElementById('appModalTitle').textContent = 'New Habit';
-    document.getElementById('appModalBody').innerHTML = `
-        <form id="createHabitForm">
-            <div class="mb-2">
-                <label class="form-label small text-muted-journal">Name</label>
-                <input type="text" id="chName" class="form-control journal-input" required>
-            </div>
-            <div class="row g-2 mb-2">
-                <div class="col-6">
-                    <label class="form-label small text-muted-journal">Type</label>
-                    <select id="chType" class="form-select journal-input">
-                        <option value="binary">Binary</option>
-                        <option value="frequency">Frequency</option>
-                        <option value="quantity">Quantity</option>
-                        <option value="reduce">Reduce / Stop</option>
-                    </select>
-                </div>
-                <div class="col-6">
-                    <label class="form-label small text-muted-journal">Scope</label>
-                    <select id="chScope" class="form-select journal-input">
-                        <option value="permanent">Permanent</option>
-                        <option value="month_specific">Month (${month})</option>
-                    </select>
-                </div>
-            </div>
-            <div class="row g-2 mb-3">
-                <div class="col-6">
-                    <label class="form-label small text-muted-journal">Target</label>
-                    <input type="number" id="chTarget" class="form-control journal-input" value="1" min="1" step="0.5">
-                </div>
-                <div class="col-6">
-                    <label class="form-label small text-muted-journal">Unit</label>
-                    <input type="text" id="chUnit" class="form-control journal-input" placeholder="min, L, times">
-                </div>
-            </div>
-            <button type="submit" class="btn btn-accent w-100">Create Habit</button>
-        </form>
-    `;
-
-    document.getElementById('createHabitForm').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const scope = document.getElementById('chScope').value;
-        try {
-            await apiRequest('habits.php', {
-                method: 'POST',
-                body: {
-                    action: 'create',
-                    name: document.getElementById('chName').value.trim(),
-                    habit_type: document.getElementById('chType').value,
-                    scope,
-                    specific_month: scope === 'month_specific' ? month : null,
-                    target_value: Number(document.getElementById('chTarget').value || 1),
-                    target_unit: document.getElementById('chUnit').value.trim(),
-                    start_date: todayStr(),
-                },
-            });
-            modal.hide();
-            showToast('Habit created');
-            onDone();
-        } catch (err) {
-            showToast(err.message, true);
-        }
-    });
-    modal.show();
-}
-
 function openEditHabitModal(habit, onDone) {
     const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('appModal'));
     document.getElementById('appModalTitle').textContent = 'Edit habit';
@@ -325,6 +261,10 @@ function openEditHabitModal(habit, onDone) {
             <div class="mb-2">
                 <label class="form-label small text-muted-journal">Name</label>
                 <input type="text" id="ehName" class="form-control journal-input" value="${escapeHtml(habit.name)}" required maxlength="255">
+            </div>
+            <div class="mb-3">
+                <label class="form-label small text-muted-journal">Icon &amp; colour</label>
+                <div id="ehIcon"></div>
             </div>
             <div class="mb-2">
                 <label class="form-label small text-muted-journal">Description</label>
@@ -397,6 +337,8 @@ function openEditHabitModal(habit, onDone) {
         </form>
     `;
 
+    const picker = mountIconPicker(document.getElementById('ehIcon'), { icon: habit.icon, color: habit.color, name: habit.name });
+    document.getElementById('ehName').addEventListener('input', (ev) => picker.setName(ev.target.value.trim()));
     const scopeSel = document.getElementById('ehScope');
     const monthWrap = document.getElementById('ehMonthWrap');
     const syncScope = () => monthWrap.classList.toggle('d-none', scopeSel.value !== 'month_specific');
@@ -412,6 +354,7 @@ function openEditHabitModal(habit, onDone) {
                     action: 'update',
                     id: habit.id,
                     name: document.getElementById('ehName').value.trim(),
+                    ...picker.get(),
                     description: document.getElementById('ehDesc').value.trim(),
                     habit_type: document.getElementById('ehType').value,
                     frequency_period: document.getElementById('ehPeriod').value,

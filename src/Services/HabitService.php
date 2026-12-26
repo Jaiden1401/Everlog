@@ -112,11 +112,32 @@ class HabitService
         ];
     }
 
+    /** An emoji, or a line-icon name such as "bi-moon-stars". Anything odd is dropped. */
+    private function cleanIcon($raw): ?string
+    {
+        if (!is_string($raw)) {
+            return null;
+        }
+        $v = trim($raw);
+        if ($v === '' || mb_strlen($v) > 40 || preg_match('/[<>"\'&\s]/u', $v)) {
+            return null;
+        }
+        if (strpos($v, 'bi-') === 0 && !preg_match('/^bi-[a-z0-9-]{1,30}$/', $v)) {
+            return null;
+        }
+        return $v;
+    }
+
+    private function cleanColor($raw): ?string
+    {
+        return is_string($raw) && preg_match('/^#[0-9a-fA-F]{6}$/', $raw) ? strtolower($raw) : null;
+    }
+
     /** Every live habit, for pickers (e.g. linking a goal to a habit). */
     public function listAll(int $userId): array
     {
         $stmt = $this->db->prepare(
-            'SELECT id, name, habit_type, frequency_period, status FROM habits
+            'SELECT id, name, icon, color, habit_type, frequency_period, status FROM habits
              WHERE user_id = :uid AND deleted_at IS NULL
              ORDER BY FIELD(status, "active", "paused", "archived"), name ASC'
         );
@@ -211,10 +232,12 @@ class HabitService
             : ($specificMonth ? $specificMonth . '-01' : Clock::today());
 
         $stmt = $this->db->prepare(
-            'INSERT INTO habits (user_id, name, description, habit_type, target_value, target_unit, frequency_period, scope, specific_month, start_date, status)
-             VALUES (:uid, :name, :desc, :htype, :tval, :tunit, :fper, :scope, :smon, :sdate, "active")'
+            'INSERT INTO habits (user_id, name, icon, color, description, habit_type, target_value, target_unit, frequency_period, scope, specific_month, start_date, status)
+             VALUES (:uid, :name, :icon, :color, :desc, :htype, :tval, :tunit, :fper, :scope, :smon, :sdate, "active")'
         );
         $stmt->execute([
+            ':icon'  => $this->cleanIcon($input['icon'] ?? null),
+            ':color' => $this->cleanColor($input['color'] ?? null),
             ':uid'   => $userId,
             ':name'  => $name,
             ':desc'  => $description,
@@ -262,6 +285,8 @@ class HabitService
         } else {
             $specificMonth = null;
         }
+        $icon = array_key_exists('icon', $input) ? $this->cleanIcon($input['icon']) : $habit['icon'];
+        $color = array_key_exists('color', $input) ? $this->cleanColor($input['color']) : $habit['color'];
         $startDate = !empty($input['start_date']) && Validator::isValidDate((string)$input['start_date'])
             ? (string)$input['start_date'] : $habit['start_date'];
         $endDate = $habit['end_date'];
@@ -292,13 +317,15 @@ class HabitService
             }
 
             $upd = $this->db->prepare(
-                'UPDATE habits SET name = :name, description = :desc, status = :st, target_value = :tval, target_unit = :tunit,
+                'UPDATE habits SET name = :name, icon = :icon, color = :color, description = :desc, status = :st, target_value = :tval, target_unit = :tunit,
                         habit_type = :htype, frequency_period = :fper, scope = :scope, specific_month = :smon,
                         start_date = :sdate, end_date = :edate
                  WHERE id = :id AND user_id = :uid'
             );
             $upd->execute([
                 ':name'  => $name,
+                ':icon'  => $icon,
+                ':color' => $color,
                 ':desc'  => $description,
                 ':st'    => $status,
                 ':tval'  => $targetValue,

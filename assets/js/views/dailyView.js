@@ -3,6 +3,7 @@ import { appState } from '../state.js';
 import { renderTaskRow } from '../components/taskItem.js';
 import { bindRowMenu, menuButtonHtml, softDelete } from '../components/actions.js';
 import { openEntryEditor } from '../components/entryEditor.js';
+import { segHtml, wireSeg, dateNavHtml } from '../components/composer.js';
 import { addDays, bujoSymbol, escapeHtml, formatDisplayDate, formatRange, emptyHtml, showToast, todayStr, startLoading } from '../utils.js';
 
 export async function renderDailyView(container) {
@@ -14,51 +15,37 @@ export async function renderDailyView(container) {
         const reload = () => renderDailyView(container);
 
         container.innerHTML = `
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-                <div>
-                    <h2 class="h5 fw-semibold mb-0">${escapeHtml(formatDisplayDate(date))}</h2>
-                    <div class="small text-muted-journal">${date === todayStr() ? 'Today' : date}</div>
+            <div class="page-head">
+                <div class="min-w-0">
+                    <h2 class="page-title">${escapeHtml(formatDisplayDate(date))}</h2>
+                    <div class="page-sub">${date === todayStr() ? 'Today' : date}</div>
                 </div>
-                <div class="d-flex align-items-center gap-1">
-                    <button type="button" class="btn btn-sm btn-ghost-journal" id="prevDayBtn" title="Previous day"><i class="bi bi-chevron-left"></i></button>
-                    <input type="date" id="dailyDatePicker" class="form-control form-control-sm journal-input" value="${date}" style="width: auto;">
-                    <button type="button" class="btn btn-sm btn-ghost-journal" id="nextDayBtn" title="Next day"><i class="bi bi-chevron-right"></i></button>
-                </div>
+                ${dateNavHtml({ prevId: 'prevDayBtn', nextId: 'nextDayBtn', inputId: 'dailyDatePicker', type: 'date', value: date })}
             </div>
 
             <!-- Quick Inline Add -->
             <div class="journal-card">
-                <form id="dailyInlineForm" class="row g-2 align-items-center">
-                    <div class="col-12 col-sm-auto">
-                        <select id="dailyEntryType" class="form-select form-select-sm journal-input">
-                            <option value="task">• Task</option>
-                            <option value="event">○ Event</option>
-                            <option value="note">– Note</option>
-                        </select>
+                <form id="dailyInlineForm" class="composer">
+                    <div class="composer-row">
+                        <input type="text" id="dailyEntryTitle" class="composer-input" placeholder="Add to this day…" required maxlength="500" autocomplete="off" aria-label="Add to this day">
+                        <button type="submit" class="composer-send" aria-label="Add"><i class="bi bi-arrow-up"></i></button>
                     </div>
-                    <div class="col">
-                        <input type="text" id="dailyEntryTitle" class="form-control form-control-sm journal-input" placeholder="Add a task, event, or note for ${date}..." required>
-                    </div>
-                    <div class="col-auto" id="dailyPrioWrap">
-                        <select id="dailyTaskPrio" class="form-select form-select-sm journal-input">
-                            <option value="high">High</option>
-                            <option value="medium" selected>Med</option>
-                            <option value="low">Low</option>
-                        </select>
-                    </div>
-                    <div class="col-auto">
-                        <button type="submit" class="btn btn-sm btn-accent">Add</button>
+                    <div class="composer-opts">
+                        ${segHtml('dailyTypeSeg', [{ value: 'task', label: '• Task' }, { value: 'event', label: '○ Event' }, { value: 'note', label: '– Note' }], 'task')}
+                        <span id="dailyPrioWrap">${segHtml('dailyPrioSeg', [{ value: 'high', label: 'High' }, { value: 'medium', label: 'Med' }, { value: 'low', label: 'Low' }], 'medium')}</span>
                     </div>
                 </form>
 
                 ${data.unscheduled_monthly.length > 0 ? `
-                    <div class="mt-3 pt-2 border-top-journal d-flex flex-wrap align-items-center gap-2">
-                        <span class="small text-muted-journal">Schedule from monthly list:</span>
-                        <select id="pickMonthlyTask" class="form-select form-select-sm journal-input" style="max-width: 260px;">
-                            <option value="">Select a monthly task...</option>
-                            ${data.unscheduled_monthly.map(t => `<option value="${t.task_id}">${escapeHtml(t.title)} (${t.priority})</option>`).join('')}
-                        </select>
-                        <button type="button" class="btn btn-sm btn-ghost-journal" id="scheduleMonthlyBtn">Assign to ${date}</button>
+                    <div class="schedule-row">
+                        <span class="small text-muted-journal">Schedule from the monthly list</span>
+                        <div class="schedule-controls">
+                            <select id="pickMonthlyTask" class="form-select form-select-sm journal-input" aria-label="Monthly task">
+                                <option value="">Choose a task…</option>
+                                ${data.unscheduled_monthly.map(t => `<option value="${t.task_id}">${escapeHtml(t.title)} (${t.priority})</option>`).join('')}
+                            </select>
+                            <button type="button" class="btn btn-sm btn-ghost-journal" id="scheduleMonthlyBtn">Add to this day</button>
+                        </div>
                     </div>
                 ` : ''}
             </div>
@@ -98,17 +85,15 @@ export async function renderDailyView(container) {
             }
         });
 
-        // Toggle priority visibility
-        const typeSelect = document.getElementById('dailyEntryType');
+        // Type + priority choices
         const prioWrap = document.getElementById('dailyPrioWrap');
-        typeSelect.addEventListener('change', () => {
-            prioWrap.classList.toggle('d-none', typeSelect.value !== 'task');
-        });
+        const typeVal = wireSeg(container, 'dailyTypeSeg', (v) => prioWrap.classList.toggle('d-none', v !== 'task'));
+        const prioVal = wireSeg(container, 'dailyPrioSeg');
 
         // Inline add
         document.getElementById('dailyInlineForm').addEventListener('submit', async (e) => {
             e.preventDefault();
-            const type = typeSelect.value;
+            const type = typeVal();
             const title = document.getElementById('dailyEntryTitle').value.trim();
             if (!title) return;
 
@@ -119,7 +104,7 @@ export async function renderDailyView(container) {
                         body: {
                             action: 'create',
                             title,
-                            priority: document.getElementById('dailyTaskPrio').value,
+                            priority: prioVal(),
                             origin_type: 'daily',
                             origin_date: date,
                             origin_month: date.slice(0, 7),
