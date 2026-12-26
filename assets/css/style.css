@@ -1511,3 +1511,8 @@ button.dash-thought { white-space: normal; }
     .row-menu.is-sheet.show { transform: none; }
     .row-menu.is-sheet .row-menu-item { min-height: 52px; font-size: 1rem; }
 }
+
+/* The speed-dial wrapper is as tall as its hidden items and was swallowing taps (e.g. the "..." buttons at the right edge). Only the real buttons take touches. */
+.qa-dial { pointer-events: none; }
+.qa-dial .quick-add-fab { pointer-events: auto; }
+.qa-dial.open .qa-dial-items, .qa-dial.open .qa-dial-items * { pointer-events: auto; }
