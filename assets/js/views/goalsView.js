@@ -43,7 +43,9 @@ export async function renderGoalsView(container) {
         const reload = () => renderGoalsView(container);
 
         if (!goalMonth) goalMonth = appState.currentMonth || new Date().toISOString().slice(0, 7);
-        const filtered = goals.filter(g => {
+        const completedGoals = goals.filter(g => g.status === 'completed')
+            .sort((a, b) => String(b.completed_at || '').localeCompare(String(a.completed_at || '')) || b.id - a.id);
+        const filtered = activeGoalTab === 'completed' ? completedGoals : goals.filter(g => {
             if (activeGoalTab === 'long_term') return g.goal_type === 'long_term';
             if (activeGoalTab === 'annual') return g.goal_type === 'annual' && Number(g.target_year) === year;
             return g.target_month === goalMonth || (g.months || []).includes(goalMonth);
@@ -65,6 +67,7 @@ export async function renderGoalsView(container) {
                     <button type="button" class="quick-type-pill ${activeGoalTab === 'long_term' ? 'active' : ''}" data-gtab="long_term">Long-term</button>
                     <button type="button" class="quick-type-pill ${activeGoalTab === 'annual' ? 'active' : ''}" data-gtab="annual">Annual</button>
                     <button type="button" class="quick-type-pill ${activeGoalTab === 'monthly' ? 'active' : ''}" data-gtab="monthly">Monthly</button>
+                    <button type="button" class="quick-type-pill ${activeGoalTab === 'completed' ? 'active' : ''}" data-gtab="completed"><i class="bi bi-check2-circle me-1"></i>Completed${completedGoals.length ? ` · ${completedGoals.length}` : ''}</button>
                 </div>
                 ${activeGoalTab === 'annual' ? `
                     <div class="date-nav date-nav-compact">
@@ -104,7 +107,7 @@ export async function renderGoalsView(container) {
 
         document.getElementById('newGoalBtn').addEventListener('click', () => {
             openQuickAdd('goal', {
-                goal_type: activeGoalTab,
+                goal_type: activeGoalTab === 'completed' ? 'annual' : activeGoalTab,
                 month: activeGoalTab === 'monthly' ? goalMonth : null,
             });
         });
@@ -113,7 +116,18 @@ export async function renderGoalsView(container) {
         if (filtered.length === 0) {
             listEl.innerHTML = `<div class="journal-card">${emptyHtml('No goals in this section yet.')}</div>`;
         } else {
+            let lastGroup = null;
             filtered.forEach(g => {
+                if (activeGoalTab === 'completed') {
+                    const grp = (g.completed_at || '').slice(0, 4) || 'Earlier';
+                    if (grp !== lastGroup) {
+                        lastGroup = grp;
+                        const h = document.createElement('div');
+                        h.className = 'year-month-head mb-2';
+                        h.textContent = grp;
+                        listEl.appendChild(h);
+                    }
+                }
                 const card = document.createElement('div');
                 card.className = 'journal-card';
                 card.style.cursor = 'pointer';
@@ -133,7 +147,9 @@ export async function renderGoalsView(container) {
                         ${monthsTagsHtml(g.months)}
                     </div>` : ''}
                     <div class="d-flex justify-content-between small text-muted-journal mb-1">
-                        <span>${g.target_month || g.target_year || g.target_timeframe || 'Ongoing'}${g.habit_progress ? ` · ${g.habit_progress.done} of ${g.habit_progress.eligible} ${g.habit_progress.unit}` : ''}</span>
+                        <span>${activeGoalTab === 'completed'
+                            ? `Completed ${escapeHtml((g.completed_at || '').slice(0, 10))} · ${g.goal_type === 'long_term' ? 'Long-term' : (g.goal_type === 'annual' ? 'Annual ' + (g.target_year || '') : 'Monthly ' + (g.target_month || ''))}`
+                            : (g.target_month || g.target_year || g.target_timeframe || 'Ongoing')}${g.habit_progress ? ` · ${g.habit_progress.done} of ${g.habit_progress.eligible} ${g.habit_progress.unit}` : ''}</span>
                         <span>${g.progress_pct}%</span>
                     </div>
                     <div class="progress-journal"><div class="progress-journal-bar" style="width:${g.progress_pct}%"></div></div>
