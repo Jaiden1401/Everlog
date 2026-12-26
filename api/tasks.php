@@ -71,6 +71,11 @@ try {
             if (!$occId) $app->sendError('Valid occurrence_id is required.', 422);
             $app->sendSuccess($service->setCancelled($userId, $occId, $action === 'cancel'));
             break;
+        case 'unschedule':
+            $occId = Validator::positiveInt($body['occurrence_id'] ?? null);
+            if (!$occId) $app->sendError('Valid occurrence_id is required.', 422);
+            $app->sendSuccess($service->unscheduleFromDay($userId, $occId));
+            break;
         case 'migrate':
             $occId = Validator::positiveInt($body['occurrence_id'] ?? null);
             if (!$occId) $app->sendError('Valid occurrence_id is required.', 422);

@@ -101,7 +101,9 @@ class TaskService
                     o.status AS occurrence_status, o.migrated_to_occurrence_id, o.completed_at AS occurrence_completed_at,
                     o.sort_order,
                     t.title, t.notes, t.priority, t.origin_type, t.origin_date, t.origin_month, t.due_date,
-                    t.recurrence_rule_id, t.status AS task_status, t.created_at
+                    t.recurrence_rule_id, t.status AS task_status, t.created_at,
+                    (SELECT COUNT(*) FROM task_occurrences mo
+                     WHERE mo.task_id = t.id AND mo.occurrence_type = "monthly" AND mo.status != "migrated") AS has_monthly
              FROM task_occurrences o
              INNER JOIN tasks t ON t.id = o.task_id
              WHERE o.user_id = :uid AND o.occurrence_date = :odate AND o.occurrence_type = "daily"
@@ -122,7 +124,9 @@ class TaskService
             'SELECT o.id AS occurrence_id, o.task_id, o.occurrence_type, o.occurrence_date, o.occurrence_month,
                     o.status AS occurrence_status, o.completed_at AS occurrence_completed_at,
                     t.title, t.notes, t.priority, t.origin_type, t.origin_date, t.origin_month, t.due_date,
-                    t.recurrence_rule_id, t.status AS task_status, t.created_at
+                    t.recurrence_rule_id, t.status AS task_status, t.created_at,
+                    (SELECT COUNT(*) FROM task_occurrences mo
+                     WHERE mo.task_id = t.id AND mo.occurrence_type = "monthly" AND mo.status != "migrated") AS has_monthly
              FROM task_occurrences o
              INNER JOIN tasks t ON t.id = o.task_id
              WHERE o.user_id = :uid AND o.status = "open" AND t.status = "open" AND t.deleted_at IS NULL
@@ -169,6 +173,9 @@ class TaskService
                     t.recurrence_rule_id, t.status AS task_status, t.created_at,
                     (SELECT MIN(d.occurrence_date) FROM task_occurrences d
                      WHERE d.task_id = t.id AND d.occurrence_type = "daily" AND d.status = "open") AS scheduled_date,
+                    (SELECT d3.id FROM task_occurrences d3
+                     WHERE d3.task_id = t.id AND d3.occurrence_type = "daily" AND d3.status = "open"
+                     ORDER BY d3.occurrence_date ASC, d3.id ASC LIMIT 1) AS scheduled_occ_id,
                     (SELECT COUNT(*) FROM task_occurrences d2
                      WHERE d2.task_id = t.id AND d2.occurrence_type = "daily") AS daily_count
              FROM task_occurrences o
@@ -337,6 +344,50 @@ class TaskService
 
             $this->db->commit();
             return ['new_occurrence_id' => $newOccId, 'to_date' => $toDate, 'to_month' => $toMonth];
+        } catch (\Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
+    }
+
+    /**
+     * Take a monthly-list task off a day it was scheduled on by mistake.
+     * The day's copy is removed; the task stays on its month's list.
+     */
+    public function unscheduleFromDay(int $userId, int $occurrenceId): array
+    {
+        $occ = $this->getOwnedOccurrence($userId, $occurrenceId);
+        if ($occ['occurrence_type'] !== 'daily') {
+            Response::error('Only a task booked on a day can be taken off it.', 422);
+        }
+        if ($occ['status'] === 'migrated') {
+            Response::error('That day keeps the history of a migrated task.', 422);
+        }
+        $taskId = (int)$occ['task_id'];
+
+        $m = $this->db->prepare(
+            'SELECT id FROM task_occurrences
+             WHERE task_id = :tid AND user_id = :uid AND occurrence_type = "monthly" AND status != "migrated" LIMIT 1'
+        );
+        $m->execute([':tid' => $taskId, ':uid' => $userId]);
+        if (!$m->fetch()) {
+            Response::error('This task is not on a monthly list, so it cannot be unlinked from its day.', 422);
+        }
+
+        $this->db->beginTransaction();
+        try {
+            $d = $this->db->prepare('DELETE FROM task_occurrences WHERE id = :id AND user_id = :uid');
+            $d->execute([':id' => $occurrenceId, ':uid' => $userId]);
+
+            // The due date was only set by scheduling; clear it if it still points at this day.
+            $u = $this->db->prepare(
+                'UPDATE tasks SET due_date = NULL WHERE id = :tid AND user_id = :uid AND due_date = :dd'
+            );
+            $u->execute([':tid' => $taskId, ':uid' => $userId, ':dd' => $occ['occurrence_date']]);
+
+            $this->addHistory($userId, $taskId, 'scheduled', $occ['occurrence_date'], null, 'daily', 'monthly', 'Taken off the day, back on the monthly list');
+            $this->db->commit();
+            return ['task_id' => $taskId];
         } catch (\Throwable $e) {
             $this->db->rollBack();
             throw $e;

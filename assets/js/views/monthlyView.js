@@ -327,7 +327,7 @@ export async function renderMonthlyView(container, navigate) {
                     schedBtn.className = 'btn btn-sm btn-ghost-journal ms-1';
                     schedBtn.style.fontSize = '0.72rem';
                     schedBtn.textContent = t.scheduled_date ? `On ${t.scheduled_date.slice(5)}` : 'Schedule';
-                    schedBtn.addEventListener('click', () => openScheduleModal(t.task_id, month, reload));
+                    schedBtn.addEventListener('click', () => openScheduleModal(t.task_id, month, reload, t.scheduled_occ_id, t.scheduled_date));
                     row.querySelector('.d-flex').prepend(schedBtn);
                 }
                 wrap.appendChild(row);
@@ -361,7 +361,7 @@ export async function renderMonthlyView(container, navigate) {
     }
 }
 
-function openScheduleModal(taskId, month, onDone) {
+function openScheduleModal(taskId, month, onDone, scheduledOccId = null, scheduledDate = null) {
     const modalEl = document.getElementById('appModal');
     const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
     document.getElementById('appModalTitle').textContent = 'Schedule Monthly Task to Day';
@@ -373,12 +373,24 @@ function openScheduleModal(taskId, month, onDone) {
                 <label class="form-label small text-muted-journal">Assign to Date</label>
                 <input type="date" id="schedDateInput" class="form-control journal-input" value="${defaultDate}" required>
             </div>
+            ${scheduledOccId ? `<div class="small text-muted-journal mb-3">Booked on ${escapeHtml(scheduledDate || '')}. Scheduled by mistake? <button type="button" class="btn btn-sm btn-ghost-journal ms-1" id="unlinkDayBtn"><i class="bi bi-box-arrow-left me-1"></i>Unlink from that day</button></div>` : ''}
             <div class="d-flex justify-content-end gap-2">
                 <button type="button" class="btn btn-ghost-journal" data-bs-dismiss="modal">Cancel</button>
                 <button type="submit" class="btn btn-accent">Assign</button>
             </div>
         </form>
     `;
+
+    document.getElementById('unlinkDayBtn')?.addEventListener('click', async () => {
+        try {
+            await apiRequest('tasks.php', { method: 'POST', body: { action: 'unschedule', occurrence_id: scheduledOccId } });
+            modal.hide();
+            showToast('Taken off the day. It stays on the monthly list.');
+            onDone();
+        } catch (err) {
+            showToast(err.message, true);
+        }
+    });
 
     document.getElementById('scheduleMonthlyForm').addEventListener('submit', async (e) => {
         e.preventDefault();

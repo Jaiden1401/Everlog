@@ -101,12 +101,31 @@ export function renderTaskRow(task, { onRefresh, showOrigin = true } = {}) {
         { label: 'Edit / details', icon: 'bi-pencil', onClick: () => openTaskHistoryModal(taskId, onRefresh) },
         status === 'open' && { label: 'Cancel task', icon: 'bi-slash-circle', onClick: () => cancelTask(task.occurrence_id, task.title, true, onRefresh) },
         isCancelled && { label: 'Reinstate', icon: 'bi-arrow-counterclockwise', onClick: () => cancelTask(task.occurrence_id, task.title, false, onRefresh) },
+        status === 'open' && task.occurrence_type === 'daily' && Number(task.has_monthly) > 0 && { label: 'Unlink from this day', icon: 'bi-box-arrow-left', onClick: () => unlinkFromDay(task, onRefresh) },
         status === 'open' && { label: 'Migrate…', icon: 'bi-arrow-right-short', onClick: () => openMigrateModal(task.occurrence_id, migrateContext(task), onRefresh) },
         { label: 'History', icon: 'bi-clock-history', onClick: () => openTaskHistoryModal(taskId, onRefresh) },
         { label: 'Delete', icon: 'bi-trash3', danger: true, onClick: () => softDelete('task', taskId, task.title, onRefresh) },
     ]);
 
     return row;
+}
+
+async function unlinkFromDay(task, onRefresh) {
+    try {
+        await apiRequest('tasks.php', { method: 'POST', body: { action: 'unschedule', occurrence_id: task.occurrence_id } });
+        showToast('Back on the monthly list', false, {
+            actionLabel: 'Undo',
+            onAction: async () => {
+                try {
+                    await apiRequest('tasks.php', { method: 'POST', body: { action: 'schedule_monthly', task_id: task.task_id || task.id, to_date: task.occurrence_date } });
+                    onRefresh && onRefresh();
+                } catch (err) { showToast(err.message, true); }
+            },
+        });
+        onRefresh && onRefresh();
+    } catch (err) {
+        showToast(err.message, true);
+    }
 }
 
 function migrateContext(task) {
