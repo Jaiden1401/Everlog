@@ -1006,7 +1006,7 @@ html, body {
 .trash-icon { color: var(--text-muted); font-size: 1.1rem; }
 .trash-label { word-break: break-word; }
 
-details.edit-details > summary { cursor: pointer; list-style: none; padding: 0.3rem 0; }
+details.edit-details > summary { cursor: pointer; list-style: none; padding: 0.7rem 0.85rem; }
 details.edit-details > summary::-webkit-details-marker { display: none; }
 
 @media (max-width: 767px) {
@@ -1522,3 +1522,31 @@ button.dash-thought { white-space: normal; }
 .year-month-head:first-child { padding-top: 0.2rem; }
 .year-day-row { grid-template-columns: 44px 1fr; }
 @media (max-width: 575.98px) { .year-day-row { grid-template-columns: 38px 1fr; } }
+
+/* ---- Goal dialog: update card, status chips, collapsible sections ---- */
+.goal-update-card { background: var(--bg-base); border: 1px solid var(--border-subtle); border-radius: 14px; padding: 0.9rem; }
+.goal-update-head { display: flex; align-items: center; gap: 0.9rem; margin-bottom: 0.9rem; }
+.goal-pct { font-family: var(--serif); font-size: 2rem; font-weight: 700; line-height: 1; min-width: 4.2rem; color: var(--accent); }
+.goal-pct span { font-size: 1rem; margin-left: 1px; opacity: 0.8; }
+.goal-field-label { font-size: 0.78rem; color: var(--text-muted); margin: 0.2rem 0 0.4rem; }
+.status-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.9rem; }
+.status-chip { display: inline-flex; align-items: center; gap: 0.35rem; border: 1px solid var(--border-subtle); background: var(--bg-surface); color: var(--text-secondary); border-radius: 999px; padding: 0.35rem 0.8rem; font-size: 0.82rem; min-height: 36px; transition: all 0.15s ease; }
+.status-chip:hover { border-color: var(--border-strong); }
+.status-chip.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.status-chip.st-abandoned.active { background: rgba(220, 90, 90, 0.14); border-color: var(--status-danger); color: var(--status-danger); }
+.progress-input { margin-bottom: 0.9rem; }
+.progress-input input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; }
+.progress-steps { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.step-chip { border: 1px solid var(--border-subtle); background: var(--bg-surface); color: var(--text-secondary); border-radius: 999px; padding: 0.15rem 0.7rem; font-size: 0.78rem; min-height: 30px; }
+.step-chip:hover { border-color: var(--accent); color: var(--accent); }
+.goal-banner { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; background: var(--accent-soft); border-radius: 10px; padding: 0.6rem 0.75rem; margin-bottom: 0.9rem; font-size: 0.88rem; }
+.goal-section { border: 1px solid var(--border-subtle); border-radius: 12px; margin-bottom: 0.6rem; background: var(--bg-surface); }
+.goal-section > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; padding: 0.7rem 0.85rem; font-weight: 600; font-size: 0.88rem; min-height: 44px; }
+.goal-section > summary::-webkit-details-marker { display: none; }
+.goal-section > summary::after { content: '\F282'; font-family: 'bootstrap-icons'; font-weight: 400; color: var(--text-muted); margin-left: 0.5rem; transition: transform 0.15s ease; }
+.goal-section[open] > summary::after { transform: rotate(180deg); }
+.goal-section > summary .goal-count { margin-left: auto; font-weight: 500; font-size: 0.78rem; color: var(--text-muted); background: var(--bg-base); border-radius: 999px; padding: 0 0.55rem; }
+.goal-section-body { padding: 0 0.85rem 0.85rem; }
+.goal-update-head .progress-journal { width: 100%; height: 8px; }
+.tabs-row .quick-type-pill { white-space: nowrap; padding-left: 0.5rem; padding-right: 0.5rem; }
+.goal-update-head .progress-journal { background: var(--border-subtle); }

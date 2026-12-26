@@ -77,9 +77,24 @@ class GoalService
             $byGoal[(int)$row['goal_id']][] = $row['month_key'];
         }
 
+        // Milestone tallies: when a goal has milestones (and no habit drives it), they set the progress.
+        $mst = $this->db->prepare(
+            "SELECT goal_id, COUNT(*) AS total, SUM(is_completed = 1) AS done
+             FROM goal_milestones WHERE user_id = ? AND deleted_at IS NULL AND goal_id IN ($in) GROUP BY goal_id"
+        );
+        $mst->execute(array_merge([$userId], $ids));
+        $msByGoal = [];
+        foreach ($mst->fetchAll() as $row) {
+            $msByGoal[(int)$row['goal_id']] = ['total' => (int)$row['total'], 'done' => (int)$row['done']];
+        }
+
         $calc = new HabitProgress();
         foreach ($goals as &$g) {
             $g['months'] = $byGoal[(int)$g['id']] ?? [];
+            $g['milestone_progress'] = $msByGoal[(int)$g['id']] ?? null;
+            if ($g['milestone_progress'] && $g['progress_mode'] === 'manual' && $g['status'] !== 'completed') {
+                $g['progress_pct'] = (int)round($g['milestone_progress']['done'] * 100 / $g['milestone_progress']['total']);
+            }
             $g['habit_progress'] = null;
             if (!empty($g['habit_id']) && $g['progress_mode'] === 'habit') {
                 $hp = $calc->forGoal($userId, $g, $g['months']);
@@ -218,6 +233,12 @@ class GoalService
         $progress = ($mode === 'manual' && isset($input['progress_pct']))
             ? max(0, min(100, (int)$input['progress_pct']))
             : (int)$goal['progress_pct'];
+        if ($mode === 'manual') {
+            $ms = $this->milestoneStats($userId, $goalId);
+            if ($ms['total'] > 0) {
+                $progress = (int)round($ms['done'] * 100 / $ms['total']);
+            }
+        }
         if ($status === 'completed') {
             $progress = 100;
         }
@@ -391,6 +412,7 @@ class GoalService
             'INSERT INTO goal_milestones (user_id, goal_id, title) VALUES (:uid, :gid, :title)'
         );
         $stmt->execute([':uid' => $userId, ':gid' => $goalId, ':title' => $cleanTitle]);
+        $this->syncMilestoneProgress($userId, $goalId);
         $this->addUpdate($userId, $goalId, 'milestone', null, null, null, 'Added milestone: ' . $cleanTitle);
 
         return $this->getGoalDetails($userId, $goalId);
@@ -427,8 +449,44 @@ class GoalService
         $upd = $this->db->prepare('UPDATE goal_milestones SET is_completed = :c, completed_at = :cat WHERE id = :id AND user_id = :uid');
         $upd->execute([':c' => $next, ':cat' => $cat, ':id' => $milestoneId, ':uid' => $userId]);
 
-        $this->addUpdate($userId, (int)$m['goal_id'], 'milestone', null, null, null, ($next ? 'Completed' : 'Reopened') . ' milestone: ' . $m['title']);
+        $pct = $this->syncMilestoneProgress($userId, (int)$m['goal_id'], (bool)$next);
+        $this->addUpdate($userId, (int)$m['goal_id'], 'milestone', null, null, $pct, ($next ? 'Completed' : 'Reopened') . ' milestone: ' . $m['title']);
         return $this->getGoalDetails($userId, (int)$m['goal_id']);
+    }
+
+    private function milestoneStats(int $userId, int $goalId): array
+    {
+        $st = $this->db->prepare(
+            'SELECT COUNT(*) AS total, COALESCE(SUM(is_completed = 1), 0) AS done
+             FROM goal_milestones WHERE goal_id = :g AND user_id = :u AND deleted_at IS NULL'
+        );
+        $st->execute([':g' => $goalId, ':u' => $userId]);
+        $r = $st->fetch();
+        return ['total' => (int)$r['total'], 'done' => (int)$r['done']];
+    }
+
+    /**
+     * Keeps a manual goal's stored percentage in step with its milestones.
+     * Returns the new percentage (or null when milestones do not drive this goal).
+     */
+    private function syncMilestoneProgress(int $userId, int $goalId, bool $started = false): ?int
+    {
+        $goal = $this->getOwnedGoal($userId, $goalId);
+        if ($goal['progress_mode'] !== 'manual' || $goal['status'] === 'completed') {
+            return null;
+        }
+        $ms = $this->milestoneStats($userId, $goalId);
+        if ($ms['total'] === 0) {
+            return null;
+        }
+        $pct = (int)round($ms['done'] * 100 / $ms['total']);
+        $status = $goal['status'];
+        if ($started && $status === 'not_started') {
+            $status = 'in_progress';   // the first finished milestone means the goal is under way
+        }
+        $u = $this->db->prepare('UPDATE goals SET progress_pct = :p, status = :s WHERE id = :g AND user_id = :u');
+        $u->execute([':p' => $pct, ':s' => $status, ':g' => $goalId, ':u' => $userId]);
+        return $pct;
     }
 
     private function addUpdate(

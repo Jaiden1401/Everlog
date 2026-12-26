@@ -173,6 +173,16 @@ export async function renderGoalsView(container) {
     }
 }
 
+const STATUS_META = {
+    not_started: { label: 'Not started', icon: 'bi-circle' },
+    in_progress: { label: 'In progress', icon: 'bi-play-circle' },
+    paused: { label: 'Paused', icon: 'bi-pause-circle' },
+    completed: { label: 'Completed', icon: 'bi-check-circle' },
+    abandoned: { label: 'Abandoned', icon: 'bi-x-circle' },
+};
+// Which collapsible sections the person left open, kept while the dialog redraws itself.
+const sectionOpen = { milestones: true, history: false };
+
 export async function openGoalDetailModal(goalId, onDone, openEdit = false) {
     const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('appModal'));
     document.getElementById('appModalTitle').textContent = 'Goal Progress & History';
@@ -183,6 +193,9 @@ export async function openGoalDetailModal(goalId, onDone, openEdit = false) {
     try {
         const res = await apiRequest('goals.php', { params: { id: goalId } });
         const g = res.goal;
+
+        const msTotal = (g.milestones || []).length;
+        const msDone = (g.milestones || []).filter(m => Number(m.is_completed)).length;
 
         const milestonesHtml = (g.milestones || []).map(m => `
             <div class="d-flex align-items-center gap-2 py-1 small ms-row" data-mid="${m.id}">
@@ -207,9 +220,73 @@ export async function openGoalDetailModal(goalId, onDone, openEdit = false) {
             <h6 class="fw-semibold mb-1">${escapeHtml(g.title)}</h6>
             ${g.description ? `<p class="small text-muted-journal mb-3">${escapeHtml(g.description)}</p>` : ''}
 
-            <details class="mb-3 edit-details" ${openEdit ? 'open' : ''}>
-                <summary class="small text-muted-journal"><i class="bi bi-pencil me-1"></i>Edit details</summary>
-                <form id="editGoalForm" class="pt-3">
+
+            ${g.habit_progress ? `
+                <div class="habit-progress-panel mb-3">
+                    <div class="d-flex justify-content-between align-items-baseline">
+                        <span class="small fw-semibold"><i class="bi bi-arrow-repeat me-1"></i>${escapeHtml(g.habit_progress.habit.name)}</span>
+                        <span class="fw-semibold">${g.habit_progress.pct}%</span>
+                    </div>
+                    <div class="small text-muted-journal mb-2">${g.habit_progress.done} of ${g.habit_progress.eligible} ${g.habit_progress.unit} · ${escapeHtml(g.habit_progress.from)} → ${escapeHtml(g.habit_progress.to)}</div>
+                    ${trendHtml(g.habit_progress.trend)}
+                </div>` : (g.habit_id ? `<div class="small text-muted-journal mb-3">The linked habit is no longer available; progress is frozen at ${g.progress_pct}%.</div>` : '')}
+
+            <section class="goal-update-card mb-3">
+                <div class="goal-update-head">
+                    <div class="goal-pct" id="ugPctShown">${g.progress_pct}<span>%</span></div>
+                    <div class="flex-grow-1 min-w-0">
+                        <div class="progress-journal"><div class="progress-journal-bar" id="ugBar" style="width:${g.progress_pct}%"></div></div>
+                        <div class="small text-muted-journal mt-1">${
+                            g.habit_progress ? 'Worked out from the linked habit'
+                            : (msTotal ? `Worked out from your milestones · ${msDone} of ${msTotal} done` : 'Set by you')}</div>
+                    </div>
+                </div>
+
+                <form id="updateGoalForm">
+                    <div class="goal-field-label">Status</div>
+                    <div class="status-chips" id="ugStatusChips" role="radiogroup" aria-label="Status">
+                        ${Object.entries(STATUS_META).map(([st, m]) => `
+                            <button type="button" class="status-chip st-${st} ${g.status === st ? 'active' : ''}" data-status="${st}" role="radio" aria-checked="${g.status === st}">
+                                <i class="bi ${m.icon}"></i>${m.label}
+                            </button>`).join('')}
+                    </div>
+
+                    ${(!g.habit_progress && !msTotal) ? `
+                        <div class="goal-field-label">Progress</div>
+                        <div class="progress-input">
+                            <input type="range" id="ugPct" min="0" max="100" step="5" value="${g.progress_pct}" aria-label="Progress percent">
+                            <div class="progress-steps">${[0, 25, 50, 75, 100].map(v => `<button type="button" class="step-chip" data-pct="${v}">${v}%</button>`).join('')}</div>
+                        </div>` : ''}
+
+                    ${(msTotal && msDone === msTotal && g.status !== 'completed') ? `
+                        <div class="goal-banner"><span><i class="bi bi-stars me-1"></i>Every milestone is done.</span>
+                            <button type="button" class="btn btn-sm btn-accent" id="ugCompleteBtn">Mark goal complete</button></div>` : ''}
+
+                    <div class="goal-field-label">Add a note <span class="text-muted-journal">(optional, goes into the history)</span></div>
+                    <textarea id="ugNote" class="form-control journal-input mb-3" rows="2" maxlength="2000" placeholder="What changed, or what did you learn?"></textarea>
+                    <button type="submit" class="btn btn-accent w-100">Save update</button>
+                </form>
+            </section>
+
+            <details class="goal-section" data-section="milestones" ${sectionOpen.milestones ? 'open' : ''}>
+                <summary><span>Milestones</span><span class="goal-count">${msTotal ? `${msDone}/${msTotal}` : '0'}</span></summary>
+                <div class="goal-section-body">
+                    <div class="mb-2">${milestonesHtml || '<div class="small text-muted-journal">No milestones yet. Add steps and the progress follows them.</div>'}</div>
+                    <form id="addMilestoneForm" class="d-flex gap-2">
+                        <input type="text" id="newMilestoneTitle" class="form-control form-control-sm journal-input" placeholder="Add a milestone…" required maxlength="255">
+                        <button type="submit" class="btn btn-sm btn-ghost-journal">Add</button>
+                    </form>
+                </div>
+            </details>
+
+            <details class="goal-section" data-section="history" ${sectionOpen.history ? 'open' : ''}>
+                <summary><span>History</span><span class="goal-count">${(g.updates || []).length}</span></summary>
+                <div class="goal-section-body">${updatesHtml || '<div class="small text-muted-journal">Nothing yet.</div>'}</div>
+            </details>
+
+            <details class="goal-section edit-details" ${openEdit ? 'open' : ''}>
+                <summary><span><i class="bi bi-pencil me-1"></i>Edit details</span></summary>
+                <form id="editGoalForm" class="goal-section-body">
                     <div class="mb-2">
                         <label class="form-label small text-muted-journal">Title</label>
                         <input type="text" id="egTitle" class="form-control journal-input" value="${escapeHtml(g.title)}" required maxlength="255">
@@ -250,48 +327,6 @@ export async function openGoalDetailModal(goalId, onDone, openEdit = false) {
                     </div>
                 </form>
             </details>
-
-            ${g.habit_progress ? `
-                <div class="habit-progress-panel mb-3">
-                    <div class="d-flex justify-content-between align-items-baseline">
-                        <span class="small fw-semibold"><i class="bi bi-arrow-repeat me-1"></i>${escapeHtml(g.habit_progress.habit.name)}</span>
-                        <span class="fw-semibold">${g.habit_progress.pct}%</span>
-                    </div>
-                    <div class="small text-muted-journal mb-2">${g.habit_progress.done} of ${g.habit_progress.eligible} ${g.habit_progress.unit} · ${escapeHtml(g.habit_progress.from)} → ${escapeHtml(g.habit_progress.to)}</div>
-                    ${trendHtml(g.habit_progress.trend)}
-                </div>` : (g.habit_id ? `<div class="small text-muted-journal mb-3">The linked habit is no longer available; progress is frozen at ${g.progress_pct}%.</div>` : '')}
-
-            <form id="updateGoalForm" class="mb-4 p-3 rounded" style="background:var(--bg-base);border:1px solid var(--border-subtle);">
-                <div class="row g-2 mb-2">
-                    <div class="col-6">
-                        <label class="form-label small text-muted-journal">Status</label>
-                        <select id="ugStatus" class="form-select form-select-sm journal-input">
-                            ${['not_started', 'in_progress', 'paused', 'completed', 'abandoned'].map(st =>
-                                `<option value="${st}" ${g.status === st ? 'selected' : ''}>${st.replace('_', ' ')}</option>`
-                            ).join('')}
-                        </select>
-                    </div>
-                    <div class="col-6">
-                        <label class="form-label small text-muted-journal">Progress (%)</label>
-                        <input type="number" id="ugPct" class="form-control form-control-sm journal-input" min="0" max="100" value="${g.progress_pct}" ${g.habit_progress ? 'disabled title="Worked out from the linked habit"' : ''}>
-                    </div>
-                </div>
-                <div class="mb-2">
-                    <label class="form-label small text-muted-journal">Progress Note (appended to history)</label>
-                    <input type="text" id="ugNote" class="form-control form-control-sm journal-input" placeholder="What changed or what did you learn?">
-                </div>
-                <button type="submit" class="btn btn-sm btn-accent">Save Progress Update</button>
-            </form>
-
-            <h6 class="small fw-semibold text-muted-journal text-uppercase mb-2">Milestones</h6>
-            <div class="mb-2">${milestonesHtml || '<div class="small text-muted-journal">No milestones yet.</div>'}</div>
-            <form id="addMilestoneForm" class="d-flex gap-2 mb-4">
-                <input type="text" id="newMilestoneTitle" class="form-control form-control-sm journal-input" placeholder="Add milestone..." required>
-                <button type="submit" class="btn btn-sm btn-ghost-journal">Add</button>
-            </form>
-
-            <h6 class="small fw-semibold text-muted-journal text-uppercase mb-2">History</h6>
-            <div>${updatesHtml}</div>
         `;
 
         document.getElementById('editGoalForm').addEventListener('submit', async (e) => {
@@ -382,6 +417,35 @@ export async function openGoalDetailModal(goalId, onDone, openEdit = false) {
             });
         });
 
+        // Status chips, progress slider, quick steps
+        const chipsEl = document.getElementById('ugStatusChips');
+        const pickStatus = (st) => chipsEl.querySelectorAll('.status-chip').forEach(c => {
+            const on = c.dataset.status === st;
+            c.classList.toggle('active', on);
+            c.setAttribute('aria-checked', on);
+        });
+        chipsEl.querySelectorAll('.status-chip').forEach(c => c.addEventListener('click', () => pickStatus(c.dataset.status)));
+        const range = document.getElementById('ugPct');
+        const showPct = (v) => {
+            document.getElementById('ugPctShown').innerHTML = `${v}<span>%</span>`;
+            document.getElementById('ugBar').style.width = v + '%';
+        };
+        if (range) {
+            range.addEventListener('input', () => showPct(range.value));
+            body.querySelectorAll('.step-chip').forEach(b => b.addEventListener('click', () => {
+                range.value = b.dataset.pct;
+                showPct(b.dataset.pct);
+                if (Number(b.dataset.pct) === 100) pickStatus('completed');
+                else if (Number(b.dataset.pct) > 0 && chipsEl.querySelector('.active')?.dataset.status === 'not_started') pickStatus('in_progress');
+            }));
+        }
+        document.getElementById('ugCompleteBtn')?.addEventListener('click', () => {
+            pickStatus('completed');
+            document.getElementById('updateGoalForm').requestSubmit();
+        });
+        body.querySelectorAll('details[data-section]').forEach(d => d.addEventListener('toggle', () => { sectionOpen[d.dataset.section] = d.open; }));
+        if (openEdit) body.querySelector('.edit-details')?.scrollIntoView({ block: 'nearest' });
+
         document.getElementById('updateGoalForm').addEventListener('submit', async (e) => {
             e.preventDefault();
             try {
@@ -390,8 +454,8 @@ export async function openGoalDetailModal(goalId, onDone, openEdit = false) {
                     body: {
                         action: 'update',
                         id: goalId,
-                        status: document.getElementById('ugStatus').value,
-                        ...(g.habit_progress ? {} : { progress_pct: Number(document.getElementById('ugPct').value) }),
+                        status: document.querySelector('#ugStatusChips .status-chip.active')?.dataset.status || g.status,
+                        ...(document.getElementById('ugPct') ? { progress_pct: Number(document.getElementById('ugPct').value) } : {}),
                         update_note: document.getElementById('ugNote').value.trim(),
                     },
                 });
@@ -411,6 +475,7 @@ export async function openGoalDetailModal(goalId, onDone, openEdit = false) {
                     body: { action: 'add_milestone', goal_id: goalId, title: document.getElementById('newMilestoneTitle').value.trim() },
                 });
                 openGoalDetailModal(goalId, onDone);
+                onDone && onDone();
             } catch (err) {
                 showToast(err.message, true);
             }
@@ -424,6 +489,7 @@ export async function openGoalDetailModal(goalId, onDone, openEdit = false) {
                         body: { action: 'toggle_milestone', milestone_id: Number(cb.dataset.mid) },
                     });
                     openGoalDetailModal(goalId, onDone);
+                    onDone && onDone();
                 } catch (err) {
                     showToast(err.message, true);
                 }
