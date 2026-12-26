@@ -30,6 +30,10 @@ try {
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
         $app->sendError('Method not allowed.', 405);
     }
+    if (($_GET['action'] ?? '') === 'year') {
+        $year = (int)($_GET['year'] ?? Everlog\Core\Clock::year());
+        $app->sendSuccess($app->journal()->getYearHighlights($userId, $year));
+    }
     $app->sendSuccess($app->progress()->overview($userId));
 } catch (\Throwable $e) {
     $app->logError('Progress endpoint error: ' . $e->getMessage(), [

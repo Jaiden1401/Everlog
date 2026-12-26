@@ -209,7 +209,7 @@ function renderView(view) {
             renderInboxView(container);
             break;
         case 'progress':
-            renderProgressView(container);
+            renderProgressView(container, navigate);
             break;
         case 'archive':
             renderArchiveView(container, navigate);

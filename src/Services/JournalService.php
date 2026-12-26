@@ -121,6 +121,42 @@ class JournalService
         ];
     }
 
+    /** Dated events / significant notes across a whole year, plus the user's chosen day headlines. */
+    public function getYearHighlights(int $userId, int $year): array
+    {
+        if ($year < 1970 || $year > 2200) {
+            Response::error('Invalid year.', 422);
+        }
+        $ys = sprintf('%04d-01-01', $year);
+        $ye = sprintf('%04d-12-31', $year);
+
+        $eStmt = $this->db->prepare(
+            'SELECT id, entry_type, scope, entry_date, end_date, title, cancelled_at
+             FROM journal_entries
+             WHERE user_id = :uid AND deleted_at IS NULL
+               AND (scope IN ("monthly", "future_log") OR is_significant = 1)
+               AND entry_date IS NOT NULL
+               AND entry_date <= :ye AND COALESCE(end_date, entry_date) >= :ys
+             ORDER BY entry_date ASC, id ASC'
+        );
+        $eStmt->execute([':uid' => $userId, ':ye' => $ye, ':ys' => $ys]);
+
+        $hStmt = $this->db->prepare(
+            'SELECT day, entry_id FROM day_headlines WHERE user_id = :uid AND day BETWEEN :ys AND :ye'
+        );
+        $hStmt->execute([':uid' => $userId, ':ys' => $ys, ':ye' => $ye]);
+        $headlines = [];
+        foreach ($hStmt->fetchAll() as $h) {
+            $headlines[$h['day']] = (int)$h['entry_id'];
+        }
+
+        return [
+            'year'      => $year,
+            'events'    => $eStmt->fetchAll(),
+            'headlines' => (object)$headlines,
+        ];
+    }
+
     public function getFutureLog(int $userId, int $year): array
     {
         $stmt = $this->db->prepare(

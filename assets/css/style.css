@@ -1516,3 +1516,9 @@ button.dash-thought { white-space: normal; }
 .qa-dial { pointer-events: none; }
 .qa-dial .quick-add-fab { pointer-events: auto; }
 .qa-dial.open .qa-dial-items, .qa-dial.open .qa-dial-items * { pointer-events: auto; }
+
+/* Progress: the year, day by day */
+.year-month-head { font-family: var(--serif); font-weight: 600; color: var(--accent); padding: 0.9rem 0.2rem 0.25rem; border-bottom: 1px solid var(--border-strong); }
+.year-month-head:first-child { padding-top: 0.2rem; }
+.year-day-row { grid-template-columns: 44px 1fr; }
+@media (max-width: 575.98px) { .year-day-row { grid-template-columns: 38px 1fr; } }

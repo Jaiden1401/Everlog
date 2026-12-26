@@ -1,5 +1,6 @@
 import { apiRequest } from '../api.js';
-import { escapeHtml, emptyHtml, formatMonthTitle, startLoading } from '../utils.js';
+import { appState } from '../state.js';
+import { bujoSymbol, escapeHtml, emptyHtml, formatMonthTitle, formatRange, startLoading, todayStr } from '../utils.js';
 import { habitIconHtml, habitColor } from '../components/habitIcon.js';
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -39,7 +40,58 @@ function sparkline(series) {
     return `<svg class="sparkline" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 }
 
-export async function renderProgressView(container) {
+let yearShown = null;
+
+/** Every day of a year that has an event or significant note, with the day's highlight (as on the monthly page). */
+function yearDaysHtml(y) {
+    const days = new Map(); // 'YYYY-MM-DD' -> events
+    const ys = `${y.year}-01-01`, ye = `${y.year}-12-31`;
+    y.events.forEach(ev => {
+        let cur = new Date((ev.entry_date < ys ? ys : ev.entry_date) + 'T12:00:00');
+        const endStr = (ev.end_date && ev.end_date > ev.entry_date ? ev.end_date : ev.entry_date);
+        const last = new Date((endStr > ye ? ye : endStr) + 'T12:00:00');
+        for (let n = 0; cur <= last && n < 400; n++) {
+            const k = cur.toISOString().slice(0, 10);
+            if (!days.has(k)) days.set(k, []);
+            days.get(k).push(ev);
+            cur.setDate(cur.getDate() + 1);
+        }
+    });
+    if (!days.size) return emptyHtml(`No events or highlights recorded in ${y.year}.`);
+
+    const pick = (dStr, evs) => {
+        const chosen = evs.find(ev => Number(ev.id) === Number(y.headlines[dStr]));
+        if (chosen) return chosen;
+        return [...evs].sort((a, b) =>
+            (a.cancelled_at ? 1 : 0) - (b.cancelled_at ? 1 : 0)
+            || (a.entry_type === 'event' ? 0 : 1) - (b.entry_type === 'event' ? 0 : 1)
+            || (a.entry_date === dStr ? 0 : 1) - (b.entry_date === dStr ? 0 : 1)
+            || a.id - b.id)[0];
+    };
+
+    const today = todayStr();
+    let html = '', lastMonth = '';
+    [...days.keys()].sort().forEach(dStr => {
+        const evs = days.get(dStr);
+        const h = pick(dStr, evs);
+        const m = dStr.slice(0, 7);
+        if (m !== lastMonth) {
+            lastMonth = m;
+            html += `<div class="year-month-head">${escapeHtml(formatMonthTitle(m))}</div>`;
+        }
+        const wd = new Date(dStr + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 2);
+        html += `<div class="month-day-row year-day-row ${dStr === today ? 'is-today' : ''}" data-open-date="${dStr}">
+            <div class="month-day-num">${dStr.slice(8)} <span class="month-day-wd">${wd}</span></div>
+            <div class="small min-w-0 text-truncate">
+                <span class="me-1">${h.cancelled_at ? '⊘' : bujoSymbol(h.entry_type)}</span><span class="${h.cancelled_at ? 'ev-cancelled' : ''}">${escapeHtml(h.title)}</span>${h.end_date ? ` <span class="range-chip">${escapeHtml(formatRange(h.entry_date, h.end_date))}</span>` : ''}${evs.length > 1 ? ` <span class="tag-pill ms-1">+${evs.length - 1}</span>` : ''}
+            </div>
+        </div>`;
+    });
+    return html;
+}
+
+export async function renderProgressView(container, navigate) {
+    if (!yearShown) yearShown = Number(todayStr().slice(0, 4));
     startLoading(container, 'Gathering your progress...');
     try {
         const d = await apiRequest('progress.php');
@@ -51,6 +103,18 @@ export async function renderProgressView(container) {
             <div class="mb-3">
                 <h2 class="page-title">Progress</h2>
                 <div class="page-sub">How far you've come over the last 12 months</div>
+            </div>
+
+            <div class="journal-card" id="yearCard">
+                <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                    <h3 class="journal-card-title mb-0">Your year, day by day</h3>
+                    <div class="date-nav date-nav-compact">
+                        <button type="button" class="date-nav-btn" id="yearPrev" aria-label="Previous year"><i class="bi bi-chevron-left"></i></button>
+                        <span class="date-nav-label is-static" id="yearLabel">${yearShown}</span>
+                        <button type="button" class="date-nav-btn" id="yearNext" aria-label="Next year"><i class="bi bi-chevron-right"></i></button>
+                    </div>
+                </div>
+                <div id="yearDays">${emptyHtml('Loading…')}</div>
             </div>
 
             <div class="stat-row">
@@ -105,6 +169,24 @@ export async function renderProgressView(container) {
                 <h3 class="journal-card-title mb-3">Tasks completed</h3>
                 ${barChart(d.activity.map(a => ({ month: a.month, v: a.tasks_done })))}
             </div>`;
+        const loadYear = async () => {
+            document.getElementById('yearLabel').textContent = yearShown;
+            const box = document.getElementById('yearDays');
+            try {
+                const y = await apiRequest('progress.php', { params: { action: 'year', year: yearShown } });
+                if (!document.getElementById('yearDays')) return;
+                box.innerHTML = yearDaysHtml(y);
+                box.querySelectorAll('[data-open-date]').forEach(row => row.addEventListener('click', () => {
+                    appState.currentDate = row.dataset.openDate;
+                    navigate('daily');
+                }));
+            } catch (err) {
+                box.innerHTML = `<div class="alert-journal">${escapeHtml(err.message)}</div>`;
+            }
+        };
+        document.getElementById('yearPrev').addEventListener('click', () => { yearShown--; loadYear(); });
+        document.getElementById('yearNext').addEventListener('click', () => { yearShown++; loadYear(); });
+        loadYear();
     } catch (err) {
         container.innerHTML = `<div class="alert-journal">${escapeHtml(err.message)}</div>`;
     }
