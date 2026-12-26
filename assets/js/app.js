@@ -11,7 +11,8 @@ import { renderHabitsView } from './views/habitsView.js';
 import { renderThoughtsView } from './views/thoughtsView.js';
 import { renderArchiveView } from './views/archiveView.js';
 import { renderSettingsView } from './views/settingsView.js';
-import { showToast } from './utils.js';
+import { renderTrashView } from './views/trashView.js';
+import { setUserTimeZone, showToast, todayStr } from './utils.js';
 
 let authMode = 'login';
 
@@ -24,13 +25,15 @@ const VIEW_TITLES = {
     habits: 'Habits',
     thoughts: 'Quick Thoughts',
     archive: 'Journal Archive',
+    trash: 'Trash',
     settings: 'Settings',
 };
 
 document.addEventListener('DOMContentLoaded', async () => {
     setupAuthUi();
     initNavigation(navigate);
-    initQuickAdd(() => navigate(appState.currentView));
+    initQuickAdd(() => refreshView());
+    registerServiceWorker();
 
     window.addEventListener('everlog:unauthorized', () => {
         showAuthScreen();
@@ -113,6 +116,7 @@ function enterApp(user, settings) {
         appState.settings = { ...appState.settings, ...settings };
     }
     document.body.setAttribute('data-accent', appState.settings.accent_color || 'sage');
+    applyTimeZone(appState.settings.timezone);
     document.getElementById('drawerUserEmail').textContent = user.email || '';
     document.getElementById('authView').classList.add('d-none');
     document.getElementById('appShell').classList.remove('d-none');
@@ -121,11 +125,46 @@ function enterApp(user, settings) {
     navigate(startView);
 }
 
+/** Keeps the client's idea of "today" in step with the timezone saved in Settings. */
+export function applyTimeZone(tz) {
+    setUserTimeZone(tz);
+    const today = todayStr();
+    appState.currentDate = today;
+    appState.currentMonth = today.slice(0, 7);
+    appState.currentYear = Number(today.slice(0, 4));
+}
+
+function registerServiceWorker() {
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+        window.addEventListener('load', () => {
+            navigator.serviceWorker.register('sw.js').catch(() => { /* optional enhancement */ });
+        });
+    }
+}
+
+/** Re-renders the current view in place (no loading flash, scroll preserved). */
+export function refreshView() {
+    renderView(appState.currentView);
+}
+
 export function navigate(view) {
     if (!VIEW_TITLES[view]) view = 'dashboard';
     appState.currentView = view;
     setActiveNav(view, VIEW_TITLES[view], 'Everlog');
 
+    const container = document.getElementById('viewContainer');
+    container.dataset.view = view;
+    container.dataset.shown = '';
+    window.scrollTo({ top: 0 });
+    renderView(view);
+
+    // Gentle page transition
+    container.classList.remove('view-enter');
+    void container.offsetWidth;
+    container.classList.add('view-enter');
+}
+
+function renderView(view) {
     const container = document.getElementById('viewContainer');
     switch (view) {
         case 'dashboard':
@@ -151,6 +190,9 @@ export function navigate(view) {
             break;
         case 'archive':
             renderArchiveView(container, navigate);
+            break;
+        case 'trash':
+            renderTrashView(container);
             break;
         case 'settings':
             renderSettingsView(container);

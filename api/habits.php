@@ -31,7 +31,7 @@ try {
     $service = $app->habits();
 
     if ($method === 'GET') {
-        $month = $_GET['month'] ?? gmdate('Y-m');
+        $month = $_GET['month'] ?? \Everlog\Core\Clock::month();
         $app->sendSuccess($service->getHabitsForMonth($userId, $month));
     }
 
@@ -56,6 +56,12 @@ try {
             $habitId = Validator::positiveInt($body['habit_id'] ?? null);
             if (!$habitId) $app->sendError('Valid habit_id is required.', 422);
             $app->sendSuccess(['log' => $service->logHabit($userId, $habitId, $body)]);
+            break;
+        case 'clear_log':
+            $habitId = Validator::positiveInt($body['habit_id'] ?? null);
+            if (!$habitId) $app->sendError('Valid habit_id is required.', 422);
+            $service->clearLog($userId, $habitId, (string)($body['log_date'] ?? ''));
+            $app->sendSuccess(['message' => 'Record cleared.']);
             break;
         default:
             $app->sendError('Unknown habit action.', 400);

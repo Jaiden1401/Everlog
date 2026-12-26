@@ -64,6 +64,11 @@ try {
             if (!$goalId) $app->sendError('Valid goal_id is required.', 422);
             $app->sendSuccess(['goal' => $service->addMilestone($userId, $goalId, (string)($body['title'] ?? ''))], 201);
             break;
+        case 'update_milestone':
+            $mid = Validator::positiveInt($body['milestone_id'] ?? null);
+            if (!$mid) $app->sendError('Valid milestone_id is required.', 422);
+            $app->sendSuccess(['goal' => $service->updateMilestone($userId, $mid, (string)($body['title'] ?? ''))]);
+            break;
         case 'toggle_milestone':
             $mid = Validator::positiveInt($body['milestone_id'] ?? null);
             if (!$mid) $app->sendError('Valid milestone_id is required.', 422);

@@ -82,6 +82,11 @@ try {
         case 'create_recurrence':
             $app->sendSuccess(['recurrence' => $service->createRecurrenceRule($userId, $body)], 201);
             break;
+        case 'update_recurrence':
+            $ruleId = Validator::positiveInt($body['rule_id'] ?? null);
+            if (!$ruleId) $app->sendError('Valid rule_id is required.', 422);
+            $app->sendSuccess(['recurrence' => $service->updateRecurrenceRule($userId, $ruleId, $body)]);
+            break;
         case 'recurrence_status':
             $ruleId = Validator::positiveInt($body['rule_id'] ?? null);
             $status = (string)($body['status'] ?? '');

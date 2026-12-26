@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Everlog\Services;
 
+use Everlog\Core\Clock;
 use Everlog\Core\Database;
 use Everlog\Core\Response;
 use Everlog\Core\Validator;
@@ -29,7 +30,7 @@ class JournalService
         $stmt = $this->db->prepare(
             'SELECT id, entry_type, scope, entry_date, entry_month, title, content, is_significant, created_at
              FROM journal_entries
-             WHERE user_id = :uid AND entry_date = :edate
+             WHERE user_id = :uid AND entry_date = :edate AND deleted_at IS NULL
              ORDER BY entry_type ASC, id ASC'
         );
         $stmt->execute([':uid' => $userId, ':edate' => $date]);
@@ -63,7 +64,7 @@ class JournalService
         $eStmt = $this->db->prepare(
             'SELECT id, entry_type, scope, entry_date, entry_month, title, content, is_significant, created_at
              FROM journal_entries
-             WHERE user_id = :uid AND entry_month = :emonth
+             WHERE user_id = :uid AND entry_month = :emonth AND deleted_at IS NULL
                AND (scope IN ("monthly", "future_log") OR is_significant = 1)
              ORDER BY COALESCE(entry_date, CONCAT(entry_month, "-01")) ASC, id ASC'
         );
@@ -76,7 +77,7 @@ class JournalService
              WHERE user_id = :uid1 AND occurrence_month = :m1 AND occurrence_date IS NOT NULL
              UNION
              SELECT DISTINCT entry_date AS d FROM journal_entries
-             WHERE user_id = :uid2 AND entry_month = :m2 AND entry_date IS NOT NULL'
+             WHERE user_id = :uid2 AND entry_month = :m2 AND entry_date IS NOT NULL AND deleted_at IS NULL'
         );
         $actStmt->execute([':uid1' => $userId, ':m1' => $month, ':uid2' => $userId, ':m2' => $month]);
         $activeDates = array_column($actStmt->fetchAll(), 'd');
@@ -84,7 +85,7 @@ class JournalService
         // Monthly goals
         $gStmt = $this->db->prepare(
             'SELECT id, title, status, progress_pct, target_date FROM goals
-             WHERE user_id = :uid AND goal_type = "monthly" AND target_month = :emonth
+             WHERE user_id = :uid AND goal_type = "monthly" AND target_month = :emonth AND deleted_at IS NULL
              ORDER BY id ASC'
         );
         $gStmt->execute([':uid' => $userId, ':emonth' => $month]);
@@ -113,7 +114,7 @@ class JournalService
         $stmt = $this->db->prepare(
             'SELECT id, entry_type, scope, entry_date, entry_month, title, content, is_significant, created_at
              FROM journal_entries
-             WHERE user_id = :uid AND scope = "future_log" AND LEFT(entry_month, 4) = :yr
+             WHERE user_id = :uid AND scope = "future_log" AND deleted_at IS NULL AND LEFT(entry_month, 4) = :yr
              ORDER BY entry_month ASC, COALESCE(entry_date, CONCAT(entry_month, "-01")) ASC, id ASC'
         );
         $stmt->execute([':uid' => $userId, ':yr' => (string)$year]);
@@ -133,7 +134,7 @@ class JournalService
         $entryDate = !empty($input['entry_date']) && Validator::isValidDate($input['entry_date']) ? $input['entry_date'] : null;
         $entryMonth = !empty($input['entry_month']) && Validator::isValidMonth($input['entry_month'])
             ? $input['entry_month']
-            : ($entryDate ? substr($entryDate, 0, 7) : gmdate('Y-m'));
+            : ($entryDate ? substr($entryDate, 0, 7) : Clock::month());
 
         $content = Validator::nullableStr($input['content'] ?? null, 5000);
         $isSignificant = !empty($input['is_significant']) ? 1 : ($scope === 'future_log' || $scope === 'monthly' ? 1 : 0);
@@ -161,7 +162,7 @@ class JournalService
 
     public function updateEntry(int $userId, int $entryId, array $input): array
     {
-        $chk = $this->db->prepare('SELECT * FROM journal_entries WHERE id = :id AND user_id = :uid LIMIT 1');
+        $chk = $this->db->prepare('SELECT * FROM journal_entries WHERE id = :id AND user_id = :uid AND deleted_at IS NULL LIMIT 1');
         $chk->execute([':id' => $entryId, ':uid' => $userId]);
         $existing = $chk->fetch();
         if (!$existing) {
@@ -201,8 +202,9 @@ class JournalService
 
     public function deleteEntry(int $userId, int $entryId): void
     {
-        $stmt = $this->db->prepare('DELETE FROM journal_entries WHERE id = :id AND user_id = :uid');
-        $stmt->execute([':id' => $entryId, ':uid' => $userId]);
+        // Soft delete: the entry moves to the Trash and can be restored.
+        $stmt = $this->db->prepare('UPDATE journal_entries SET deleted_at = :now WHERE id = :id AND user_id = :uid AND deleted_at IS NULL');
+        $stmt->execute([':now' => Clock::utcNow(), ':id' => $entryId, ':uid' => $userId]);
         if ($stmt->rowCount() === 0) {
             Response::error('Journal entry not found.', 404);
         }

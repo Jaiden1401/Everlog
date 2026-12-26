@@ -1,4 +1,5 @@
 import { apiRequest } from '../api.js';
+import { bindRowMenu, menuButtonHtml, softDelete } from './actions.js';
 import { bujoSymbol, escapeHtml, formatShortDate, priorityBadge, showToast, addDays, todayStr } from '../utils.js';
 
 export function renderTaskRow(task, { onRefresh, showOrigin = true } = {}) {
@@ -32,17 +33,38 @@ export function renderTaskRow(task, { onRefresh, showOrigin = true } = {}) {
             ${task.notes ? `<div class="small text-muted-journal mt-1">${escapeHtml(task.notes)}</div>` : ''}
             <div class="bujo-meta">${metaParts.join('')}</div>
         </div>
-        <div class="d-flex align-items-center gap-1 flex-shrink-0">
+        <div class="d-flex align-items-center flex-shrink-0">
             ${status === 'open' ? `<button type="button" class="icon-btn btn-migrate" title="Migrate to another day"><i class="bi bi-arrow-right-short fs-5"></i></button>` : ''}
-            <button type="button" class="icon-btn btn-history" title="Task history & details"><i class="bi bi-clock-history"></i></button>
+            ${menuButtonHtml('Task actions')}
         </div>
     `;
 
-    row.querySelector('.bujo-bullet-btn').addEventListener('click', async () => {
+    const taskId = task.task_id || task.id;
+    const bulletBtn = row.querySelector('.bujo-bullet-btn');
+
+    bulletBtn.addEventListener('click', async () => {
         if (isMigrated) {
-            openTaskHistoryModal(task.task_id || task.id, onRefresh);
+            openTaskHistoryModal(taskId, onRefresh);
             return;
         }
+        if (bulletBtn.dataset.busy) return;
+        bulletBtn.dataset.busy = '1';
+
+        // Optimistic: flip the bullet immediately, roll back if the server refuses.
+        const titleEl = row.querySelector('.bujo-title');
+        const wasDone = bulletBtn.classList.contains('completed');
+        const apply = (done) => {
+            bulletBtn.classList.toggle('completed', done);
+            bulletBtn.classList.toggle('open', !done);
+            bulletBtn.querySelector('.bujo-sym').textContent = done ? '×' : '•';
+            titleEl.classList.toggle('completed', done);
+            titleEl.classList.toggle('open', !done);
+            if (done) {
+                bulletBtn.classList.add('just-done');
+                setTimeout(() => bulletBtn.classList.remove('just-done'), 400);
+            }
+        };
+        apply(!wasDone);
         try {
             await apiRequest('tasks.php', {
                 method: 'POST',
@@ -50,7 +72,10 @@ export function renderTaskRow(task, { onRefresh, showOrigin = true } = {}) {
             });
             if (onRefresh) onRefresh();
         } catch (err) {
+            apply(wasDone);
             showToast(err.message, true);
+        } finally {
+            delete bulletBtn.dataset.busy;
         }
     });
 
@@ -61,9 +86,12 @@ export function renderTaskRow(task, { onRefresh, showOrigin = true } = {}) {
         });
     }
 
-    row.querySelector('.btn-history').addEventListener('click', () => {
-        openTaskHistoryModal(task.task_id || task.id, onRefresh);
-    });
+    bindRowMenu(row.querySelector('.row-menu-btn'), () => [
+        { label: 'Edit / details', icon: 'bi-pencil', onClick: () => openTaskHistoryModal(taskId, onRefresh) },
+        status === 'open' && { label: 'Migrate…', icon: 'bi-arrow-right-short', onClick: () => openMigrateModal(task.occurrence_id, task.occurrence_date || todayStr(), onRefresh) },
+        { label: 'History', icon: 'bi-clock-history', onClick: () => openTaskHistoryModal(taskId, onRefresh) },
+        { label: 'Delete', icon: 'bi-trash3', danger: true, onClick: () => softDelete('task', taskId, task.title, onRefresh) },
+    ]);
 
     return row;
 }
@@ -160,15 +188,18 @@ export async function openTaskHistoryModal(taskId, onDone) {
                         </select>
                     </div>
                     <div class="col-6">
-                        <label class="form-label small text-muted-journal">Origin</label>
-                        <input type="text" class="form-control journal-input" value="${escapeHtml(t.origin_type)}" disabled>
+                        <label class="form-label small text-muted-journal">Due date</label>
+                        <input type="date" id="editTaskDue" class="form-control journal-input" value="${escapeHtml(t.due_date || '')}">
                     </div>
                 </div>
                 <div class="mb-3">
                     <label class="form-label small text-muted-journal">Notes</label>
                     <textarea id="editTaskNotes" class="form-control journal-input" rows="2">${escapeHtml(t.notes || '')}</textarea>
                 </div>
-                <button type="submit" class="btn btn-sm btn-accent">Save Changes</button>
+                <div class="d-flex justify-content-between">
+                    <button type="submit" class="btn btn-sm btn-accent">Save Changes</button>
+                    <button type="button" class="btn btn-sm btn-ghost-journal text-danger-journal" id="editTaskDelete"><i class="bi bi-trash3 me-1"></i>Delete</button>
+                </div>
             </form>
             <h6 class="small fw-semibold text-muted-journal text-uppercase mb-2">Complete History</h6>
             <div>${histHtml || '<div class="small text-muted-journal">No history recorded.</div>'}</div>
@@ -184,6 +215,7 @@ export async function openTaskHistoryModal(taskId, onDone) {
                         task_id: taskId,
                         title: document.getElementById('editTaskTitle').value.trim(),
                         priority: document.getElementById('editTaskPrio').value,
+                        due_date: document.getElementById('editTaskDue').value || null,
                         notes: document.getElementById('editTaskNotes').value.trim(),
                     },
                 });
@@ -193,6 +225,11 @@ export async function openTaskHistoryModal(taskId, onDone) {
             } catch (err) {
                 showToast(err.message, true);
             }
+        });
+
+        document.getElementById('editTaskDelete').addEventListener('click', () => {
+            modal.hide();
+            softDelete('task', taskId, t.title, onDone);
         });
     } catch (err) {
         body.innerHTML = `<div class="alert-journal">${escapeHtml(err.message)}</div>`;

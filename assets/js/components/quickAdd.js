@@ -1,262 +1,325 @@
 import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
-import { showToast, todayStr, currentMonthStr } from '../utils.js';
+import { showToast, todayStr, currentMonthStr, escapeHtml } from '../utils.js';
+
+/**
+ * Quick Add: tapping + fans out one small button per type. Each opens a form for just that type.
+ */
 
 let qaModal = null;
 let currentQaType = 'task';
 let onSavedCallback = null;
 
+const TYPE_META = {
+    task:  { title: 'New task',  symbol: '•', submit: 'Add task' },
+    event: { title: 'New event', symbol: '○', submit: 'Add event' },
+    note:  { title: 'New note',  symbol: '–', submit: 'Save note' },
+    goal:  { title: 'New goal',  symbol: '◎', submit: 'Create goal' },
+    habit: { title: 'New habit', symbol: '✓', submit: 'Create habit' },
+};
+
 export function initQuickAdd(onSaved) {
     onSavedCallback = onSaved;
-    const modalEl = document.getElementById('quickAddModal');
-    qaModal = new bootstrap.Modal(modalEl);
+    qaModal = new bootstrap.Modal(document.getElementById('quickAddModal'));
 
-    document.getElementById('quickAddFab').addEventListener('click', () => {
-        openQuickAdd('task');
+    const dial = document.getElementById('quickAddDial');
+    const fab = document.getElementById('quickAddFab');
+    const backdrop = document.getElementById('quickAddBackdrop');
+
+    const setOpen = (open) => {
+        dial.classList.toggle('open', open);
+        backdrop.classList.toggle('show', open);
+        fab.setAttribute('aria-expanded', String(open));
+        fab.setAttribute('aria-label', open ? 'Close quick add' : 'Quick Add');
+    };
+
+    fab.addEventListener('click', () => setOpen(!dial.classList.contains('open')));
+    backdrop.addEventListener('click', () => setOpen(false));
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && dial.classList.contains('open')) setOpen(false);
     });
 
-    document.querySelectorAll('.quick-type-pill[data-qa-type]').forEach(btn => {
+    dial.querySelectorAll('.qa-dial-item[data-qa-type]').forEach(btn => {
         btn.addEventListener('click', () => {
-            currentQaType = btn.dataset.qaType;
-            document.querySelectorAll('.quick-type-pill').forEach(b => b.classList.toggle('active', b === btn));
-            renderQuickAddFields();
+            setOpen(false);
+            openQuickAdd(btn.dataset.qaType);
         });
     });
 
     document.getElementById('quickAddForm').addEventListener('submit', handleQuickAddSubmit);
+    document.getElementById('quickAddModal').addEventListener('shown.bs.modal', () => {
+        const first = document.querySelector('#quickAddFields input[type="text"], #quickAddFields textarea');
+        if (first) first.focus();
+    });
+}
+
+function context() {
+    return {
+        date: appState.currentView === 'daily' ? appState.currentDate : todayStr(),
+        month: appState.currentView === 'monthly' ? appState.currentMonth : currentMonthStr(),
+        year: appState.currentView === 'goals' ? (appState.currentYear || new Date().getFullYear()) : Number(currentMonthStr().slice(0, 4)),
+    };
 }
 
 export function openQuickAdd(type = 'task') {
-    currentQaType = type;
-    document.querySelectorAll('.quick-type-pill').forEach(b => {
-        b.classList.toggle('active', b.dataset.qaType === type);
-    });
+    currentQaType = TYPE_META[type] ? type : 'task';
+    const meta = TYPE_META[currentQaType];
+    document.getElementById('quickAddTitle').innerHTML =
+        `<span class="qa-title-sym">${meta.symbol}</span> ${escapeHtml(meta.title)}`;
+    document.getElementById('quickAddSubmitBtn').textContent = meta.submit;
     renderQuickAddFields();
     qaModal.show();
 }
 
 function renderQuickAddFields() {
     const container = document.getElementById('quickAddFields');
-    const defaultDate = appState.currentView === 'daily' ? appState.currentDate : todayStr();
-    const defaultMonth = appState.currentView === 'monthly' ? appState.currentMonth : currentMonthStr();
+    const { date, month, year } = context();
 
     if (currentQaType === 'task') {
         container.innerHTML = `
             <div class="mb-3">
-                <label class="form-label small text-muted-journal">Task</label>
-                <input type="text" id="qaTaskTitle" class="form-control journal-input" placeholder="What needs doing?" required autofocus>
+                <input type="text" id="qaTaskTitle" class="form-control journal-input" placeholder="What needs doing?" required maxlength="500" autocomplete="off">
             </div>
-            <div class="row g-2 mb-3">
-                <div class="col-6">
-                    <label class="form-label small text-muted-journal">Priority</label>
-                    <select id="qaTaskPriority" class="form-select journal-input">
-                        <option value="high">High</option>
-                        <option value="medium" selected>Medium</option>
-                        <option value="low">Low</option>
-                    </select>
-                </div>
-                <div class="col-6">
-                    <label class="form-label small text-muted-journal">Place in</label>
-                    <select id="qaTaskScope" class="form-select journal-input">
-                        <option value="daily">Daily (${defaultDate})</option>
-                        <option value="monthly">Monthly (${defaultMonth})</option>
-                    </select>
+            <div class="mb-3">
+                <label class="form-label small text-muted-journal">Goes on</label>
+                <div class="seg-control" id="qaTaskScopeSeg">
+                    <button type="button" class="seg active" data-scope="daily">A day</button>
+                    <button type="button" class="seg" data-scope="monthly">Monthly list</button>
                 </div>
             </div>
             <div class="mb-3">
-                <label class="form-label small text-muted-journal">Due / Scheduled Date (optional)</label>
-                <input type="date" id="qaTaskDueDate" class="form-control journal-input" value="${defaultDate}">
+                <label class="form-label small text-muted-journal" id="qaTaskDateLabel">Day</label>
+                <input type="date" id="qaTaskDate" class="form-control journal-input" value="${date}">
+                <div class="form-text small text-muted-journal" id="qaTaskDateHint"></div>
+            </div>
+            <div class="mb-3">
+                <label class="form-label small text-muted-journal">Priority</label>
+                <div class="seg-control" id="qaTaskPrioSeg">
+                    <button type="button" class="seg" data-prio="high">High</button>
+                    <button type="button" class="seg active" data-prio="medium">Medium</button>
+                    <button type="button" class="seg" data-prio="low">Low</button>
+                </div>
             </div>
             <div class="mb-0">
-                <label class="form-label small text-muted-journal">Notes (optional)</label>
-                <textarea id="qaTaskNotes" class="form-control journal-input" rows="2" placeholder="Additional context..."></textarea>
+                <textarea id="qaTaskNotes" class="form-control journal-input" rows="2" placeholder="Notes (optional)"></textarea>
             </div>
         `;
+        const scopeSeg = container.querySelector('#qaTaskScopeSeg');
+        const dateInput = container.querySelector('#qaTaskDate');
+        const dateLabel = container.querySelector('#qaTaskDateLabel');
+        const dateHint = container.querySelector('#qaTaskDateHint');
+        const applyScope = (scope) => {
+            if (scope === 'monthly') {
+                dateLabel.textContent = 'Due date (optional)';
+                dateInput.required = false;
+                dateInput.value = '';
+                dateHint.textContent = `Stays on ${month}'s task list. With a due date it also appears on that day.`;
+            } else {
+                dateLabel.textContent = 'Day';
+                dateInput.required = true;
+                dateInput.value = date;
+                dateHint.textContent = '';
+            }
+        };
+        wireSegment(scopeSeg, 'scope', applyScope);
+        wireSegment(container.querySelector('#qaTaskPrioSeg'), 'prio');
+        applyScope('daily');
     } else if (currentQaType === 'event') {
         container.innerHTML = `
             <div class="mb-3">
-                <label class="form-label small text-muted-journal">Event</label>
-                <input type="text" id="qaEventTitle" class="form-control journal-input" placeholder="e.g. Dentist appointment" required>
+                <input type="text" id="qaEventTitle" class="form-control journal-input" placeholder="e.g. Dentist appointment" required maxlength="500" autocomplete="off">
             </div>
             <div class="row g-2 mb-3">
                 <div class="col-6">
                     <label class="form-label small text-muted-journal">Date</label>
-                    <input type="date" id="qaEventDate" class="form-control journal-input" value="${defaultDate}" required>
+                    <input type="date" id="qaEventDate" class="form-control journal-input" value="${date}" required>
                 </div>
                 <div class="col-6">
-                    <label class="form-label small text-muted-journal">Section</label>
+                    <label class="form-label small text-muted-journal">Record in</label>
                     <select id="qaEventScope" class="form-select journal-input">
-                        <option value="daily">Daily Journal</option>
-                        <option value="future_log">Future Log</option>
+                        <option value="daily">Daily journal</option>
+                        <option value="future_log">Future log</option>
                     </select>
                 </div>
             </div>
             <div class="form-check">
                 <input class="form-check-input" type="checkbox" id="qaEventSignificant" checked>
-                <label class="form-check-label small text-muted-journal" for="qaEventSignificant">
-                    Show on Monthly Calendar
-                </label>
+                <label class="form-check-label small text-muted-journal" for="qaEventSignificant">Show on the monthly calendar</label>
             </div>
         `;
-    } else if (currentQaType === 'thought') {
+    } else if (currentQaType === 'note') {
         container.innerHTML = `
             <div class="mb-3">
+                <textarea id="qaNoteContent" class="form-control journal-input" rows="4" placeholder="Capture it before it slips away…" required></textarea>
+            </div>
+            <div class="mb-3">
                 <label class="form-label small text-muted-journal">Save to</label>
-                <select id="qaThoughtTarget" class="form-select journal-input">
-                    <option value="thought">Quick Thoughts</option>
-                    <option value="daily_note">Daily Journal Note (${defaultDate})</option>
-                </select>
+                <div class="seg-control" id="qaNoteTargetSeg">
+                    <button type="button" class="seg active" data-target="thought">Quick Thoughts</button>
+                    <button type="button" class="seg" data-target="daily_note">Today's page</button>
+                </div>
             </div>
-            <div class="mb-3" id="qaThoughtTitleWrap">
-                <label class="form-label small text-muted-journal">Title (optional)</label>
-                <input type="text" id="qaThoughtTitle" class="form-control journal-input" placeholder="Optional heading...">
-            </div>
-            <div class="mb-0">
-                <label class="form-label small text-muted-journal">Thought / Note</label>
-                <textarea id="qaThoughtContent" class="form-control journal-input" rows="3" placeholder="Capture it before it slips away..." required></textarea>
+            <div id="qaNoteExtra">
+                <input type="text" id="qaNoteTitle" class="form-control journal-input mb-2" placeholder="Title (optional)" maxlength="255">
+                <input type="text" id="qaNoteTags" class="form-control journal-input" placeholder="Tags, comma-separated (optional)">
             </div>
         `;
+        wireSegment(container.querySelector('#qaNoteTargetSeg'), 'target', (t) => {
+            container.querySelector('#qaNoteExtra').classList.toggle('d-none', t !== 'thought');
+        });
     } else if (currentQaType === 'goal') {
         container.innerHTML = `
             <div class="mb-3">
-                <label class="form-label small text-muted-journal">Goal Title</label>
-                <input type="text" id="qaGoalTitle" class="form-control journal-input" placeholder="What do you want to achieve?" required>
+                <input type="text" id="qaGoalTitle" class="form-control journal-input" placeholder="What do you want to achieve?" required maxlength="255" autocomplete="off">
             </div>
-            <div class="row g-2 mb-3">
-                <div class="col-6">
-                    <label class="form-label small text-muted-journal">Type</label>
-                    <select id="qaGoalType" class="form-select journal-input">
-                        <option value="monthly">Monthly (${defaultMonth})</option>
-                        <option value="annual">Annual (${defaultMonth.slice(0, 4)})</option>
-                        <option value="long_term">Long-Term</option>
-                    </select>
+            <div class="mb-3">
+                <label class="form-label small text-muted-journal">Type</label>
+                <div class="seg-control" id="qaGoalTypeSeg">
+                    <button type="button" class="seg" data-gtype="monthly">Monthly</button>
+                    <button type="button" class="seg active" data-gtype="annual">Annual</button>
+                    <button type="button" class="seg" data-gtype="long_term">Long-term</button>
                 </div>
-                <div class="col-6">
-                    <label class="form-label small text-muted-journal">Target Date (optional)</label>
-                    <input type="date" id="qaGoalDate" class="form-control journal-input">
-                </div>
+                <div class="form-text small text-muted-journal" id="qaGoalHint"></div>
+            </div>
+            <div class="mb-3">
+                <label class="form-label small text-muted-journal">Target date (optional)</label>
+                <input type="date" id="qaGoalDate" class="form-control journal-input">
             </div>
             <div class="mb-0">
-                <label class="form-label small text-muted-journal">Description (optional)</label>
-                <textarea id="qaGoalDesc" class="form-control journal-input" rows="2"></textarea>
+                <textarea id="qaGoalDesc" class="form-control journal-input" rows="2" placeholder="Description (optional)"></textarea>
             </div>
         `;
+        const hint = container.querySelector('#qaGoalHint');
+        wireSegment(container.querySelector('#qaGoalTypeSeg'), 'gtype', (t) => {
+            hint.textContent = t === 'monthly' ? `For ${month}` : t === 'annual' ? `For ${year}` : 'No fixed year — can take several years';
+        });
     } else if (currentQaType === 'habit') {
         container.innerHTML = `
             <div class="mb-3">
-                <label class="form-label small text-muted-journal">Habit Name</label>
-                <input type="text" id="qaHabitName" class="form-control journal-input" placeholder="e.g. Sleep by 22:30" required>
+                <input type="text" id="qaHabitName" class="form-control journal-input" placeholder="e.g. In bed by 10pm" required maxlength="255" autocomplete="off">
             </div>
             <div class="row g-2 mb-3">
                 <div class="col-6">
-                    <label class="form-label small text-muted-journal">Habit Type</label>
+                    <label class="form-label small text-muted-journal">Kind</label>
                     <select id="qaHabitType" class="form-select journal-input">
-                        <option value="binary">Binary (Done / Not Done)</option>
-                        <option value="frequency">Frequency (X times)</option>
+                        <option value="binary">Done / not done</option>
+                        <option value="frequency">Times per period</option>
                         <option value="quantity">Quantity (e.g. 20 min)</option>
-                        <option value="reduce">Reduce / Avoid</option>
+                        <option value="reduce">Reduce / avoid</option>
                     </select>
                 </div>
                 <div class="col-6">
-                    <label class="form-label small text-muted-journal">Scope</label>
+                    <label class="form-label small text-muted-journal">Applies</label>
                     <select id="qaHabitScope" class="form-select journal-input">
-                        <option value="permanent">Permanent</option>
-                        <option value="month_specific">This Month (${defaultMonth})</option>
+                        <option value="permanent">Every month</option>
+                        <option value="month_specific">Only ${month}</option>
                     </select>
                 </div>
             </div>
             <div class="row g-2">
                 <div class="col-6">
-                    <label class="form-label small text-muted-journal">Target Value</label>
-                    <input type="number" id="qaHabitTarget" class="form-control journal-input" value="1" min="1" step="0.5">
+                    <label class="form-label small text-muted-journal">Target</label>
+                    <input type="number" id="qaHabitTarget" class="form-control journal-input" value="1" min="0.5" step="0.5">
                 </div>
                 <div class="col-6">
                     <label class="form-label small text-muted-journal">Unit (optional)</label>
-                    <input type="text" id="qaHabitUnit" class="form-control journal-input" placeholder="min, L, times...">
+                    <input type="text" id="qaHabitUnit" class="form-control journal-input" placeholder="min, L, times…">
                 </div>
             </div>
         `;
     }
 }
 
+/** Segmented single-choice control. */
+function wireSegment(seg, dataKey, onChange) {
+    const buttons = seg.querySelectorAll('.seg');
+    buttons.forEach(btn => {
+        btn.addEventListener('click', () => {
+            buttons.forEach(b => b.classList.toggle('active', b === btn));
+            if (onChange) onChange(btn.dataset[dataKey]);
+        });
+    });
+    const active = seg.querySelector('.seg.active');
+    if (onChange && active) onChange(active.dataset[dataKey]);
+}
+
+function segValue(id, dataKey) {
+    const el = document.querySelector(`#${id} .seg.active`);
+    return el ? el.dataset[dataKey] : null;
+}
+
 async function handleQuickAddSubmit(e) {
     e.preventDefault();
     const btn = document.getElementById('quickAddSubmitBtn');
+    const label = btn.textContent;
     btn.disabled = true;
-    btn.textContent = 'Saving...';
-
-    const defaultDate = appState.currentView === 'daily' ? appState.currentDate : todayStr();
-    const defaultMonth = appState.currentView === 'monthly' ? appState.currentMonth : currentMonthStr();
+    btn.textContent = 'Saving…';
+    const { date, month, year } = context();
 
     try {
         if (currentQaType === 'task') {
-            const scope = document.getElementById('qaTaskScope').value;
-            const dueDate = document.getElementById('qaTaskDueDate').value || null;
+            const scope = segValue('qaTaskScopeSeg', 'scope') || 'daily';
+            const picked = document.getElementById('qaTaskDate').value || null;
             await apiRequest('tasks.php', {
                 method: 'POST',
                 body: {
                     action: 'create',
                     title: document.getElementById('qaTaskTitle').value.trim(),
-                    priority: document.getElementById('qaTaskPriority').value,
+                    priority: segValue('qaTaskPrioSeg', 'prio') || 'medium',
                     origin_type: scope,
-                    origin_date: scope === 'daily' ? (dueDate || defaultDate) : null,
-                    origin_month: defaultMonth,
-                    due_date: dueDate,
+                    origin_date: scope === 'daily' ? (picked || date) : null,
+                    origin_month: scope === 'daily' ? (picked || date).slice(0, 7) : month,
+                    due_date: picked,
                     notes: document.getElementById('qaTaskNotes').value.trim(),
                 },
             });
-            showToast('Task added');
+            showToast(scope === 'monthly' ? 'Added to the monthly list' : 'Task added');
         } else if (currentQaType === 'event') {
             const scope = document.getElementById('qaEventScope').value;
-            const date = document.getElementById('qaEventDate').value;
+            const d = document.getElementById('qaEventDate').value;
             await apiRequest(scope === 'future_log' ? 'future_log.php' : 'daily.php', {
                 method: 'POST',
                 body: {
                     action: 'create_entry',
                     entry_type: 'event',
                     scope,
-                    entry_date: date,
-                    entry_month: date.slice(0, 7),
+                    entry_date: d,
+                    entry_month: d.slice(0, 7),
                     title: document.getElementById('qaEventTitle').value.trim(),
                     is_significant: document.getElementById('qaEventSignificant').checked ? 1 : 0,
                 },
             });
             showToast('Event recorded');
-        } else if (currentQaType === 'thought') {
-            const target = document.getElementById('qaThoughtTarget').value;
+        } else if (currentQaType === 'note') {
+            const target = segValue('qaNoteTargetSeg', 'target') || 'thought';
+            const content = document.getElementById('qaNoteContent').value.trim();
             if (target === 'daily_note') {
                 await apiRequest('daily.php', {
                     method: 'POST',
-                    body: {
-                        action: 'create_entry',
-                        entry_type: 'note',
-                        scope: 'daily',
-                        entry_date: defaultDate,
-                        entry_month: defaultDate.slice(0, 7),
-                        title: document.getElementById('qaThoughtContent').value.trim(),
-                    },
+                    body: { action: 'create_entry', entry_type: 'note', scope: 'daily', entry_date: date, entry_month: date.slice(0, 7), title: content },
                 });
-                showToast('Daily note added');
+                showToast('Note added to the day');
             } else {
                 await apiRequest('thoughts.php', {
                     method: 'POST',
                     body: {
                         action: 'create',
-                        title: document.getElementById('qaThoughtTitle').value.trim(),
-                        content: document.getElementById('qaThoughtContent').value.trim(),
+                        title: document.getElementById('qaNoteTitle').value.trim(),
+                        content,
+                        tags: document.getElementById('qaNoteTags').value.split(',').map(s => s.trim()).filter(Boolean),
                     },
                 });
                 showToast('Thought captured');
             }
         } else if (currentQaType === 'goal') {
-            const gType = document.getElementById('qaGoalType').value;
+            const gType = segValue('qaGoalTypeSeg', 'gtype') || 'annual';
             await apiRequest('goals.php', {
                 method: 'POST',
                 body: {
                     action: 'create',
                     goal_type: gType,
-                    target_year: gType === 'annual' ? Number(defaultMonth.slice(0, 4)) : null,
-                    target_month: gType === 'monthly' ? defaultMonth : null,
+                    target_year: gType === 'annual' ? year : null,
+                    target_month: gType === 'monthly' ? month : null,
                     title: document.getElementById('qaGoalTitle').value.trim(),
                     description: document.getElementById('qaGoalDesc').value.trim(),
                     target_date: document.getElementById('qaGoalDate').value || null,
@@ -272,7 +335,7 @@ async function handleQuickAddSubmit(e) {
                     name: document.getElementById('qaHabitName').value.trim(),
                     habit_type: document.getElementById('qaHabitType').value,
                     scope,
-                    specific_month: scope === 'month_specific' ? defaultMonth : null,
+                    specific_month: scope === 'month_specific' ? month : null,
                     target_value: Number(document.getElementById('qaHabitTarget').value || 1),
                     target_unit: document.getElementById('qaHabitUnit').value.trim(),
                     start_date: todayStr(),
@@ -287,6 +350,6 @@ async function handleQuickAddSubmit(e) {
         showToast(err.message, true);
     } finally {
         btn.disabled = false;
-        btn.textContent = 'Save';
+        btn.textContent = label;
     }
 }

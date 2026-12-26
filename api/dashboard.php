@@ -31,9 +31,9 @@ try {
         $app->sendError('Method not allowed.', 405);
     }
 
-    $date = $_GET['date'] ?? gmdate('Y-m-d');
+    $date = $_GET['date'] ?? \Everlog\Core\Clock::today();
     if (!Validator::isValidDate($date)) {
-        $date = gmdate('Y-m-d');
+        $date = \Everlog\Core\Clock::today();
     }
     $month = substr($date, 0, 7);
 

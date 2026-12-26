@@ -31,7 +31,7 @@ try {
     $service = $app->journal();
 
     if ($method === 'GET') {
-        $date = $_GET['date'] ?? gmdate('Y-m-d');
+        $date = $_GET['date'] ?? \Everlog\Core\Clock::today();
         $app->sendSuccess($service->getDailyPage($userId, $date));
     }
 

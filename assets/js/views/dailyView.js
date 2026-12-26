@@ -1,11 +1,13 @@
 import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
 import { renderTaskRow } from '../components/taskItem.js';
-import { addDays, bujoSymbol, escapeHtml, formatDisplayDate, loadingHtml, emptyHtml, showToast, todayStr } from '../utils.js';
+import { bindRowMenu, menuButtonHtml, softDelete } from '../components/actions.js';
+import { openEntryEditor } from '../components/entryEditor.js';
+import { addDays, bujoSymbol, escapeHtml, formatDisplayDate, emptyHtml, showToast, todayStr, startLoading } from '../utils.js';
 
 export async function renderDailyView(container) {
     const date = appState.currentDate || todayStr();
-    container.innerHTML = loadingHtml('Loading daily journal...');
+    startLoading(container, 'Loading daily journal...');
 
     try {
         const data = await apiRequest('daily.php', { params: { date } });
@@ -184,16 +186,12 @@ export async function renderDailyView(container) {
                         <div class="bujo-title">${escapeHtml(ev.title)}</div>
                         ${ev.content ? `<div class="small text-muted-journal">${escapeHtml(ev.content)}</div>` : ''}
                     </div>
-                    <button type="button" class="icon-btn btn-del-entry" title="Delete"><i class="bi bi-trash3"></i></button>
+                    ${menuButtonHtml('Entry actions')}
                 `;
-                row.querySelector('.btn-del-entry').addEventListener('click', async () => {
-                    try {
-                        await apiRequest('daily.php', { method: 'POST', body: { action: 'delete_entry', id: ev.id } });
-                        reload();
-                    } catch (err) {
-                        showToast(err.message, true);
-                    }
-                });
+                bindRowMenu(row.querySelector('.row-menu-btn'), () => [
+                    { label: 'Edit', icon: 'bi-pencil', onClick: () => openEntryEditor(ev, 'daily.php', reload) },
+                    { label: 'Delete', icon: 'bi-trash3', danger: true, onClick: () => softDelete('entry', ev.id, ev.title, reload) },
+                ]);
                 entriesEl.appendChild(row);
             });
         }

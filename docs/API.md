@@ -22,18 +22,26 @@ All mutating (`POST`/`PUT`) requests require a valid session cookie and `X-CSRF-
 - **`api/tasks.php`**
   - `GET ?action=history&task_id=ID` — Returns task details, all occurrences, and `task_history`.
   - `GET ?action=recurrences` — Lists recurring task rules.
-  - `POST` (`action`: `create` | `toggle` | `migrate` | `schedule_monthly` | `update` | `create_recurrence` | `recurrence_status`).
+  - `POST` (`action`: `create` | `toggle` | `migrate` | `schedule_monthly` | `update` (title, notes, priority, `due_date`) | `create_recurrence` | `update_recurrence` | `recurrence_status`).
 - **`api/goals.php`**
   - `GET` (optional `id`, `goal_type`, `year`, `month`) — Lists goals or returns a single goal with milestones and `goal_updates`.
-  - `POST` (`action`: `create` | `update` | `add_milestone` | `toggle_milestone`).
+  - `POST` (`action`: `create` | `update` (incl. `target_year`, `target_month`, `target_date`, `target_timeframe`) | `add_milestone` | `update_milestone` | `toggle_milestone`).
 - **`api/habits.php`**
   - `GET ?month=YYYY-MM` — Returns habits active for the month with daily logs and all-time stats.
-  - `POST` (`action`: `create` | `update` | `log`).
+  - `POST` (`action`: `create` | `update` (name, description, kind, target, unit, period, scope, dates, status) | `log` (today or any past `log_date`; future dates are rejected) | `clear_log`).
 - **`api/thoughts.php`**
   - `GET` (optional `q`, `tag`, `pinned=1`) — Lists thoughts and tags.
-  - `POST` (`action`: `create` | `toggle_pin` | `delete`).
+  - `POST` (`action`: `create` | `update` | `toggle_pin` | `delete` (soft delete)).
 - **`api/archive.php`**
   - `GET` — Returns archive year/month index, or global search results when `?q=...` is passed.
 - **`api/settings.php`**
   - `GET` — Returns user preferences.
   - `POST` (`action`: `update` | `password`) — Updates preferences or changes password.
+
+- **`api/trash.php`** — Soft delete, restore and permanent delete for every user-deletable item.
+  - `GET` — Lists everything in the trash (`type`, `id`, `label`, `detail`, `deleted_at`).
+  - `POST` `{ action: "delete" | "restore" | "purge", type, id }` where `type` is one of `task`, `goal`, `milestone`, `habit`, `entry`, `thought`, `recurrence`. `purge` only works on items already in the trash.
+  - `POST` `{ action: "empty" }` — Permanently removes everything in the trash.
+
+### Dates and timezones
+"Today" and "this month" are evaluated on the server in the signed-in user's timezone (Settings). Stored timestamps such as `completed_at` remain UTC.

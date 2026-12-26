@@ -19,6 +19,9 @@
 | `habit_logs` | Daily habit records (`completed`, `missed`, `relapse`, `partial`, `measured_value`, `note`), preserved across habit edits/archival. |
 | `thoughts` | Quick thoughts with optional title, category, pinning, and `captured_at`. |
 | `tags` / `thought_tags` | User-scoped tags for filtering quick thoughts. |
+| `habit_versions` | Snapshot of a habit's previous name/kind/target each time its configuration is edited (`valid_until` = the day it changed). |
+| `goal_months` | Assigns one goal to one or more months (used from Phase 3). |
+| `schema_migrations` | Which files in `database/migrations/` have been applied. |
 
 ## Authentication & Security
 - **Password Hashing**: `password_hash($password, PASSWORD_DEFAULT)` and `password_verify()`.
@@ -26,3 +29,9 @@
 - **CSRF Protection**: `X-CSRF-Token` header verified via `hash_equals()` on all `POST`/`PUT`/`DELETE` requests.
 - **Ownership**: Every endpoint calls `Auth::requireUserId()` from `$_SESSION['user_id']` and scopes all SQL queries with `user_id = :uid`.
 - **SQL Injection & XSS**: Prepared PDO statements with emulated prepares disabled (`ATTR_EMULATE_PREPARES => false`), and HTML escaping (`escapeHtml()`) on frontend rendering.
+
+## Soft delete
+`tasks`, `goals`, `goal_milestones`, `habits`, `journal_entries`, `thoughts` and `recurrence_rules` have a nullable `deleted_at`. Deleting sets it; every read filters `deleted_at IS NULL`; restoring clears it. Nothing is removed until the item is purged from the Trash. Habit day records (`habit_logs`) are only removed by an explicit "clear this day", or when their habit is purged.
+
+## Columns reserved for later phases (added by migration 001)
+`journal_entries.end_date` (future-log date ranges), `goals.habit_id` / `goals.progress_mode` (goal progress from a habit), `recurrence_rules.target` (`daily_page` or `monthly_list`).

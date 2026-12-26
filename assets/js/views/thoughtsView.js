@@ -1,12 +1,14 @@
 import { apiRequest } from '../api.js';
-import { escapeHtml, loadingHtml, emptyHtml, showToast } from '../utils.js';
+import { bindRowMenu, menuButtonHtml, openAppModal, softDelete } from '../components/actions.js';
+import { escapeHtml, emptyHtml, showToast, startLoading } from '../utils.js';
 
 let searchQuery = '';
 let activeTag = '';
 let pinnedOnly = false;
+let refocusSearch = false;
 
 export async function renderThoughtsView(container) {
-    container.innerHTML = loadingHtml('Loading thoughts...');
+    startLoading(container, 'Loading thoughts...');
 
     try {
         const data = await apiRequest('thoughts.php', {
@@ -89,10 +91,17 @@ export async function renderThoughtsView(container) {
         });
 
         let searchTimer = null;
-        document.getElementById('thoughtSearchInput').addEventListener('input', (e) => {
+        const searchInput = document.getElementById('thoughtSearchInput');
+        if (refocusSearch) {
+            refocusSearch = false;
+            searchInput.focus();
+            searchInput.setSelectionRange(searchInput.value.length, searchInput.value.length);
+        }
+        searchInput.addEventListener('input', (e) => {
             clearTimeout(searchTimer);
             searchTimer = setTimeout(() => {
                 searchQuery = e.target.value;
+                refocusSearch = true;
                 reload();
             }, 300);
         });
@@ -140,7 +149,7 @@ export async function renderThoughtsView(container) {
                         <button type="button" class="icon-btn btn-pin-thought" title="${t.is_pinned ? 'Unpin' : 'Pin'}">
                             <i class="bi ${t.is_pinned ? 'bi-pin-angle-fill text-warning' : 'bi-pin-angle'}"></i>
                         </button>
-                        <button type="button" class="icon-btn btn-del-thought" title="Delete"><i class="bi bi-trash3"></i></button>
+                        ${menuButtonHtml('Thought actions')}
                     </div>
                 </div>
             `;
@@ -154,18 +163,66 @@ export async function renderThoughtsView(container) {
                 }
             });
 
-            card.querySelector('.btn-del-thought').addEventListener('click', async () => {
-                try {
-                    await apiRequest('thoughts.php', { method: 'POST', body: { action: 'delete', id: t.id } });
-                    reload();
-                } catch (err) {
-                    showToast(err.message, true);
-                }
-            });
+            bindRowMenu(card.querySelector('.row-menu-btn'), () => [
+                { label: 'Edit', icon: 'bi-pencil', onClick: () => openThoughtEditor(t, reload) },
+                { label: t.is_pinned ? 'Unpin' : 'Pin', icon: 'bi-pin-angle', onClick: async () => {
+                    try {
+                        await apiRequest('thoughts.php', { method: 'POST', body: { action: 'toggle_pin', id: t.id } });
+                        reload();
+                    } catch (err) { showToast(err.message, true); }
+                } },
+                { label: 'Delete', icon: 'bi-trash3', danger: true, onClick: () => softDelete('thought', t.id, t.title || t.content, reload) },
+            ]);
 
             listEl.appendChild(card);
         });
     } catch (err) {
         container.innerHTML = `<div class="alert-journal">${escapeHtml(err.message)}</div>`;
     }
+}
+
+function openThoughtEditor(t, onDone) {
+    const { modal, body } = openAppModal('Edit thought');
+    body.innerHTML = `
+        <form id="thoughtEditForm">
+            <div class="mb-2">
+                <input type="text" id="teTitle" class="form-control journal-input" placeholder="Title (optional)" value="${escapeHtml(t.title || '')}" maxlength="255">
+            </div>
+            <div class="mb-2">
+                <textarea id="teContent" class="form-control journal-input" rows="5" required>${escapeHtml(t.content)}</textarea>
+            </div>
+            <div class="mb-3">
+                <input type="text" id="teTags" class="form-control journal-input" placeholder="Tags, comma-separated" value="${escapeHtml((t.tags || []).join(', '))}">
+            </div>
+            <div class="d-flex justify-content-between">
+                <button type="submit" class="btn btn-accent">Save changes</button>
+                <button type="button" class="btn btn-ghost-journal text-danger-journal" id="teDelete"><i class="bi bi-trash3 me-1"></i>Delete</button>
+            </div>
+        </form>
+    `;
+    document.getElementById('thoughtEditForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+            await apiRequest('thoughts.php', {
+                method: 'POST',
+                body: {
+                    action: 'update',
+                    id: t.id,
+                    title: document.getElementById('teTitle').value.trim(),
+                    content: document.getElementById('teContent').value.trim(),
+                    tags: document.getElementById('teTags').value.split(',').map(s => s.trim()).filter(Boolean),
+                },
+            });
+            modal.hide();
+            showToast('Saved');
+            onDone();
+        } catch (err) {
+            showToast(err.message, true);
+        }
+    });
+    document.getElementById('teDelete').addEventListener('click', () => {
+        modal.hide();
+        softDelete('thought', t.id, t.title || t.content, onDone);
+    });
+    modal.show();
 }

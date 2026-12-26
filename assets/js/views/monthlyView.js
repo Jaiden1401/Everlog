@@ -1,11 +1,11 @@
 import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
 import { renderTaskRow } from '../components/taskItem.js';
-import { addMonths, currentMonthStr, escapeHtml, formatMonthTitle, loadingHtml, emptyHtml, showToast, todayStr } from '../utils.js';
+import { addMonths, currentMonthStr, escapeHtml, formatMonthTitle, emptyHtml, showToast, todayStr, startLoading } from '../utils.js';
 
 export async function renderMonthlyView(container, navigate) {
     const month = appState.currentMonth || currentMonthStr();
-    container.innerHTML = loadingHtml('Loading monthly journal...');
+    startLoading(container, 'Loading monthly journal...');
 
     try {
         const [data, habitsData] = await Promise.all([

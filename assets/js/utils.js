@@ -12,9 +12,26 @@ export function escapeHtml(str) {
         .replace(/'/g, '&#039;');
 }
 
+let userTimeZone = null;
+
+/** Set from the user's saved Settings so "today" matches the server's idea of today. */
+export function setUserTimeZone(tz) {
+    try {
+        if (tz) {
+            new Intl.DateTimeFormat('en-CA', { timeZone: tz });
+            userTimeZone = tz;
+            return;
+        }
+    } catch { /* invalid zone: fall back to the browser's */ }
+    userTimeZone = null;
+}
+
 export function todayStr() {
-    const d = new Date();
-    return formatDateStr(d);
+    if (userTimeZone) {
+        // en-CA formats as YYYY-MM-DD
+        return new Intl.DateTimeFormat('en-CA', { timeZone: userTimeZone }).format(new Date());
+    }
+    return formatDateStr(new Date());
 }
 
 export function currentMonthStr() {
@@ -60,7 +77,11 @@ export function formatMonthTitle(monthStr) {
 }
 
 export function getGreeting() {
-    const h = new Date().getHours();
+    let h = new Date().getHours();
+    if (userTimeZone) {
+        const part = new Intl.DateTimeFormat('en-GB', { timeZone: userTimeZone, hour: '2-digit', hour12: false }).format(new Date());
+        h = Number(part) % 24;
+    }
     if (h < 12) return 'Good morning';
     if (h < 17) return 'Good afternoon';
     return 'Good evening';
@@ -80,23 +101,46 @@ export function priorityBadge(priority) {
     return `<span class="prio-badge prio-${p}">${label}</span>`;
 }
 
-export function showToast(message, isError = false) {
+/**
+ * Small toast. Pass { actionLabel, onAction } for things like "Undo".
+ */
+export function showToast(message, isError = false, { actionLabel = null, onAction = null, duration = null } = {}) {
     const container = document.getElementById('toastContainer');
     if (!container) return;
     const el = document.createElement('div');
-    el.className = `toast align-items-center border-0 show mb-2`;
-    el.style.backgroundColor = isError ? '#4b2326' : '#1d2420';
-    el.style.color = '#eceef2';
-    el.style.border = `1px solid ${isError ? '#8b3a40' : '#355240'}`;
+    el.className = `toast align-items-center border-0 show mb-2 ev-toast ${isError ? 'is-error' : ''}`;
     el.innerHTML = `
-        <div class="d-flex">
-            <div class="toast-body small">${escapeHtml(message)}</div>
+        <div class="d-flex align-items-center">
+            <div class="toast-body small flex-grow-1">${escapeHtml(message)}</div>
+            ${actionLabel ? `<button type="button" class="btn btn-sm ev-toast-action">${escapeHtml(actionLabel)}</button>` : ''}
             <button type="button" class="btn-close btn-close-white me-2 m-auto" aria-label="Close"></button>
         </div>
     `;
-    el.querySelector('.btn-close').addEventListener('click', () => el.remove());
+    const remove = () => {
+        el.classList.add('leaving');
+        setTimeout(() => el.remove(), 180);
+    };
+    el.querySelector('.btn-close').addEventListener('click', remove);
+    const actionBtn = el.querySelector('.ev-toast-action');
+    if (actionBtn) {
+        actionBtn.addEventListener('click', () => {
+            remove();
+            if (onAction) onAction();
+        });
+    }
     container.appendChild(el);
-    setTimeout(() => el.remove(), 3500);
+    setTimeout(remove, duration || (actionLabel ? 6000 : 3500));
+}
+
+/**
+ * Shows the loading placeholder only when entering a view for the first time.
+ * Re-renders of the same view (after a tick, an edit, a date change...) swap content in place
+ * so the page never flashes. app.js resets container.dataset.shown when navigating.
+ */
+export function startLoading(container, label = 'Loading...') {
+    if (container.dataset.shown && container.dataset.shown === container.dataset.view) return;
+    container.innerHTML = loadingHtml(label);
+    container.dataset.shown = container.dataset.view || '';
 }
 
 export function loadingHtml(label = 'Loading...') {

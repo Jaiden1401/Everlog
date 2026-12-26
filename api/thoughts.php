@@ -52,6 +52,11 @@ try {
         case 'create':
             $app->sendSuccess(['thought' => $service->createThought($userId, $body)], 201);
             break;
+        case 'update':
+            $id = Validator::positiveInt($body['id'] ?? null);
+            if (!$id) $app->sendError('Valid thought id is required.', 422);
+            $app->sendSuccess(['thought' => $service->updateThought($userId, $id, $body)]);
+            break;
         case 'toggle_pin':
             $id = Validator::positiveInt($body['id'] ?? null);
             if (!$id) $app->sendError('Valid thought id is required.', 422);

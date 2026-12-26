@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Everlog\Services;
 
+use Everlog\Core\Clock;
 use Everlog\Core\Database;
 use Everlog\Core\Response;
 use Everlog\Core\Validator;
@@ -29,7 +30,7 @@ class ThoughtService
             $params[':tag'] = strtolower(trim($tag));
         }
 
-        $sql .= ' WHERE t.user_id = :uid';
+        $sql .= ' WHERE t.user_id = :uid AND t.deleted_at IS NULL';
 
         if ($pinnedOnly) {
             $sql .= ' AND t.is_pinned = 1';
@@ -112,6 +113,36 @@ class ThoughtService
         }
     }
 
+    public function updateThought(int $userId, int $thoughtId, array $input): array
+    {
+        $t = $this->getOwnedThought($userId, $thoughtId);
+        $content = array_key_exists('content', $input) ? Validator::str($input['content'], 10000) : $t['content'];
+        if ($content === '') {
+            Response::error('Thought content cannot be empty.', 422);
+        }
+        $title = array_key_exists('title', $input) ? Validator::nullableStr($input['title'], 255) : $t['title'];
+        $category = array_key_exists('category', $input) ? Validator::nullableStr($input['category'], 100) : $t['category'];
+
+        $this->db->beginTransaction();
+        try {
+            $upd = $this->db->prepare(
+                'UPDATE thoughts SET title = :title, content = :content, category = :cat WHERE id = :id AND user_id = :uid'
+            );
+            $upd->execute([':title' => $title, ':content' => $content, ':cat' => $category, ':id' => $thoughtId, ':uid' => $userId]);
+
+            if (is_array($input['tags'] ?? null)) {
+                $del = $this->db->prepare('DELETE FROM thought_tags WHERE thought_id = :tid');
+                $del->execute([':tid' => $thoughtId]);
+                $this->syncTags($userId, $thoughtId, $input['tags']);
+            }
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
+        return $this->getOwnedThought($userId, $thoughtId);
+    }
+
     public function togglePin(int $userId, int $thoughtId): array
     {
         $t = $this->getOwnedThought($userId, $thoughtId);
@@ -123,8 +154,9 @@ class ThoughtService
 
     public function deleteThought(int $userId, int $thoughtId): void
     {
-        $stmt = $this->db->prepare('DELETE FROM thoughts WHERE id = :id AND user_id = :uid');
-        $stmt->execute([':id' => $thoughtId, ':uid' => $userId]);
+        // Soft delete: the thought moves to the Trash and can be restored.
+        $stmt = $this->db->prepare('UPDATE thoughts SET deleted_at = :now WHERE id = :id AND user_id = :uid AND deleted_at IS NULL');
+        $stmt->execute([':now' => Clock::utcNow(), ':id' => $thoughtId, ':uid' => $userId]);
         if ($stmt->rowCount() === 0) {
             Response::error('Thought not found.', 404);
         }
@@ -151,7 +183,7 @@ class ThoughtService
 
     private function getOwnedThought(int $userId, int $thoughtId): array
     {
-        $stmt = $this->db->prepare('SELECT * FROM thoughts WHERE id = :id AND user_id = :uid LIMIT 1');
+        $stmt = $this->db->prepare('SELECT * FROM thoughts WHERE id = :id AND user_id = :uid AND deleted_at IS NULL LIMIT 1');
         $stmt->execute([':id' => $thoughtId, ':uid' => $userId]);
         $row = $stmt->fetch();
         if (!$row) {

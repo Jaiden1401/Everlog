@@ -31,7 +31,7 @@ try {
     $service = $app->journal();
 
     if ($method === 'GET') {
-        $year = isset($_GET['year']) ? (int)$_GET['year'] : (int)gmdate('Y');
+        $year = isset($_GET['year']) ? (int)$_GET['year'] : \Everlog\Core\Clock::year();
         $app->sendSuccess(['year' => $year, 'events' => $service->getFutureLog($userId, $year)]);
     }
 

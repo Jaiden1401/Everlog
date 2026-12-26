@@ -1,216 +1,253 @@
 import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
 import { renderTaskRow } from '../components/taskItem.js';
-import { escapeHtml, formatDisplayDate, formatMonthTitle, formatShortDate, getGreeting, loadingHtml, emptyHtml, showToast, todayStr } from '../utils.js';
+import {
+    escapeHtml, formatDisplayDate, formatMonthTitle, formatShortDate, getGreeting,
+    startLoading, showToast, todayStr,
+} from '../utils.js';
+
+const COLLAPSE_KEY = 'everlog.dash.collapsed';
+
+function loadCollapsed() {
+    try { return new Set(JSON.parse(localStorage.getItem(COLLAPSE_KEY) || '[]')); } catch { return new Set(); }
+}
+function saveCollapsed(set) {
+    try { localStorage.setItem(COLLAPSE_KEY, JSON.stringify([...set])); } catch { /* storage unavailable */ }
+}
+
+function section(id, title, bodyHtml, { link = null, linkLabel = '', collapsed = false, count = null } = {}) {
+    return `
+        <section class="dash-card ${collapsed ? 'is-collapsed' : ''}" data-section="${id}">
+            <header class="dash-card-head">
+                <button type="button" class="dash-card-toggle" aria-expanded="${!collapsed}" data-toggle="${id}">
+                    <i class="bi bi-chevron-down"></i>
+                    <span class="dash-card-title">${escapeHtml(title)}</span>
+                    ${count !== null ? `<span class="dash-count">${count}</span>` : ''}
+                </button>
+                ${link ? `<button type="button" class="dash-link" data-go="${link}">${escapeHtml(linkLabel)} <i class="bi bi-arrow-right-short"></i></button>` : ''}
+            </header>
+            <div class="dash-card-body">${bodyHtml}</div>
+        </section>
+    `;
+}
 
 export async function renderDashboardView(container, navigate) {
     const today = todayStr();
-    container.innerHTML = loadingHtml('Loading your journal...');
+    startLoading(container, 'Opening your journal…');
 
     try {
         const data = await apiRequest('dashboard.php', { params: { date: today } });
+        const refresh = () => renderDashboardView(container, navigate);
+        const collapsed = loadCollapsed();
         const name = appState.settings.display_name ? `, ${escapeHtml(appState.settings.display_name)}` : '';
+
+        const tasks = data.today_tasks || [];
+        const openTasks = tasks.filter(t => t.occurrence_status === 'open').length;
+        const habits = data.habits || [];
+        const habitsLeft = habits.filter(h => !h.logs || !h.logs[today]).length;
+
+        const summaryBits = [];
+        if (tasks.length === 0) summaryBits.push('A clear page');
+        else summaryBits.push(openTasks === 0 ? 'Everything done' : `${openTasks} to do`);
+        if (habits.length) summaryBits.push(habitsLeft === 0 ? 'habits logged' : `${habitsLeft} habit${habitsLeft === 1 ? '' : 's'} to log`);
 
         const totalMonthly = data.monthly.all_tasks_count || 0;
         const doneMonthly = data.monthly.done_tasks_count || 0;
         const monthPct = totalMonthly > 0 ? Math.round((doneMonthly / totalMonthly) * 100) : 0;
+        const monthlyGoals = data.monthly.goals || [];
+        const openMonthly = data.monthly.open_tasks || [];
+
+        const monthBody = `
+            <div class="d-flex align-items-center gap-3 mb-3">
+                <div class="ring" style="--pct:${monthPct}"><span>${monthPct}%</span></div>
+                <div>
+                    <div class="fw-medium">${doneMonthly} of ${totalMonthly} monthly tasks done</div>
+                    <div class="small text-muted-journal">${openMonthly.length ? `${openMonthly.length} still open` : 'Nothing outstanding'}</div>
+                </div>
+            </div>
+            ${monthlyGoals.length ? `<ul class="dash-list">${monthlyGoals.map(g => `
+                <li><span class="dash-dot"></span><span class="flex-grow-1">${escapeHtml(g.title)}</span><span class="text-muted-journal small">${g.progress_pct}%</span></li>`).join('')}</ul>` : ''}
+            ${openMonthly.length ? `<div class="dash-subhead">Still to do this month</div>
+                <ul class="dash-list">${openMonthly.slice(0, 4).map(t => `<li><span class="bujo-sym">•</span><span>${escapeHtml(t.title)}</span></li>`).join('')}</ul>` : ''}
+        `;
+
+        const goalsBody = (data.goals || []).length
+            ? data.goals.map(g => `
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between small mb-1">
+                        <span>${escapeHtml(g.title)}</span>
+                        <span class="text-muted-journal">${g.progress_pct}%</span>
+                    </div>
+                    <div class="progress-journal"><div class="progress-journal-bar" style="width:${g.progress_pct}%"></div></div>
+                </div>`).join('')
+            : `<div class="dash-empty">No active goals yet. Add one with <strong>+</strong>.</div>`;
+
+        const eventsBody = (data.upcoming_events || []).length
+            ? `<ul class="dash-list">${data.upcoming_events.map(ev => `
+                <li><span class="bujo-sym">○</span>
+                    <span class="flex-grow-1">${escapeHtml(ev.title)}</span>
+                    <span class="text-muted-journal small">${escapeHtml(ev.entry_date ? formatShortDate(ev.entry_date) : formatMonthTitle(ev.entry_month))}</span>
+                </li>`).join('')}</ul>`
+            : `<div class="dash-empty">Nothing coming up.</div>`;
+
+        const th = data.featured_thought;
+        const thoughtBody = th
+            ? `<blockquote class="dash-thought">
+                    ${th.title ? `<div class="fw-semibold mb-1">${escapeHtml(th.title)}</div>` : ''}
+                    <div>${escapeHtml(th.content)}</div>
+               </blockquote>`
+            : `<div class="dash-empty">Thoughts you capture will resurface here.</div>`;
 
         container.innerHTML = `
-            <!-- A. Current Date & Greeting -->
-            <div class="mb-4">
-                <div class="small text-muted-journal text-uppercase" style="letter-spacing: 0.06em;">${escapeHtml(formatMonthTitle(data.month))}</div>
-                <h2 class="h4 fw-semibold mb-1">${getGreeting()}${name}</h2>
-                <div class="text-muted-journal small">${escapeHtml(formatDisplayDate(today))}</div>
-            </div>
-
-            <div class="row g-3">
-                <!-- B. Today's Tasks -->
-                <div class="col-12 col-lg-7">
-                    <div class="journal-card">
-                        <div class="journal-card-header">
-                            <h3 class="journal-card-title">Today's Tasks</h3>
-                            <button type="button" class="btn btn-sm btn-ghost-journal" id="dashGoDaily">Open Daily Page</button>
-                        </div>
-                        <div id="dashTasksList"></div>
-                    </div>
-
-                    <!-- D. Habits -->
-                    <div class="journal-card">
-                        <div class="journal-card-header">
-                            <h3 class="journal-card-title">Today's Habits</h3>
-                            <button type="button" class="btn btn-sm btn-ghost-journal" id="dashGoHabits">All Habits</button>
-                        </div>
-                        <div id="dashHabitsList"></div>
-                    </div>
+            <div class="dash">
+                <div class="dash-hero">
+                    <div class="dash-eyebrow">${escapeHtml(formatDisplayDate(today))}</div>
+                    <h2 class="dash-greeting">${getGreeting()}${name}</h2>
+                    <div class="dash-summary">${escapeHtml(summaryBits.join(' · '))}</div>
                 </div>
 
-                <!-- Right Column: Monthly Overview, Goals, Upcoming, Thought -->
-                <div class="col-12 col-lg-5">
-                    <!-- C. Monthly Overview -->
-                    <div class="journal-card">
-                        <div class="journal-card-header">
-                            <h3 class="journal-card-title">${escapeHtml(formatMonthTitle(data.month))} Overview</h3>
-                            <button type="button" class="btn btn-sm btn-ghost-journal" id="dashGoMonthly">Monthly</button>
-                        </div>
-                        <div class="mb-3">
-                            <div class="d-flex justify-content-between small text-muted-journal mb-1">
-                                <span>Monthly Tasks Progress</span>
-                                <span>${doneMonthly} / ${totalMonthly}</span>
-                            </div>
-                            <div class="progress-journal">
-                                <div class="progress-journal-bar" style="width: ${monthPct}%"></div>
-                            </div>
-                        </div>
-                        ${data.monthly.goals.length > 0 ? `
-                            <div class="small fw-semibold text-muted-journal mb-1">Monthly Goals</div>
-                            <ul class="list-unstyled small mb-3">
-                                ${data.monthly.goals.map(g => `<li class="py-1">• ${escapeHtml(g.title)} <span class="text-muted-journal">(${g.progress_pct}%)</span></li>`).join('')}
-                            </ul>
-                        ` : ''}
-                        ${data.monthly.open_tasks.length > 0 ? `
-                            <div class="small fw-semibold text-muted-journal mb-1">Outstanding Monthly Tasks</div>
-                            <ul class="list-unstyled small mb-0">
-                                ${data.monthly.open_tasks.slice(0, 4).map(t => `<li class="py-1">• ${escapeHtml(t.title)}</li>`).join('')}
-                            </ul>
-                        ` : '<div class="small text-muted-journal">No open monthly tasks.</div>'}
+                <div class="dash-grid">
+                    <div class="dash-main">
+                        <section class="dash-card dash-today">
+                            <header class="dash-card-head">
+                                <span class="dash-card-title">Today</span>
+                                <button type="button" class="dash-link" data-go="daily">Full page <i class="bi bi-arrow-right-short"></i></button>
+                            </header>
+                            <form id="dashQuickTask" class="dash-quick">
+                                <span class="bujo-sym">•</span>
+                                <input type="text" id="dashQuickTaskInput" placeholder="Add a task for today…" maxlength="500" autocomplete="off" aria-label="Add a task for today">
+                                <button type="submit" class="dash-quick-btn" aria-label="Add task"><i class="bi bi-plus-lg"></i></button>
+                            </form>
+                            <div id="dashTasksList" class="dash-tasks"></div>
+
+                            ${habits.length ? `
+                                <div class="dash-subhead mt-3">Habits</div>
+                                <div class="habit-chips" id="dashHabitChips"></div>` : ''}
+                        </section>
                     </div>
 
-                    <!-- E. Active Goals -->
-                    <div class="journal-card">
-                        <div class="journal-card-header">
-                            <h3 class="journal-card-title">Active Goals</h3>
-                            <button type="button" class="btn btn-sm btn-ghost-journal" id="dashGoGoals">Goals</button>
-                        </div>
-                        ${data.goals.length > 0 ? data.goals.map(g => `
-                            <div class="mb-2">
-                                <div class="d-flex justify-content-between small mb-1">
-                                    <span>${escapeHtml(g.title)}</span>
-                                    <span class="text-muted-journal">${g.progress_pct}%</span>
-                                </div>
-                                <div class="progress-journal"><div class="progress-journal-bar" style="width:${g.progress_pct}%"></div></div>
-                            </div>
-                        `).join('') : emptyHtml('No active goals yet.')}
-                    </div>
-
-                    <!-- F. Upcoming Events -->
-                    <div class="journal-card">
-                        <div class="journal-card-header">
-                            <h3 class="journal-card-title">Upcoming Events</h3>
-                            <button type="button" class="btn btn-sm btn-ghost-journal" id="dashGoFuture">Future Log</button>
-                        </div>
-                        ${data.upcoming_events.length > 0 ? data.upcoming_events.map(ev => `
-                            <div class="d-flex gap-2 py-1 small">
-                                <span class="bujo-sym">○</span>
-                                <div>
-                                    <div>${escapeHtml(ev.title)}</div>
-                                    <div class="text-muted-journal" style="font-size:0.75rem;">${escapeHtml(ev.entry_date ? formatShortDate(ev.entry_date) : formatMonthTitle(ev.entry_month))}</div>
-                                </div>
-                            </div>
-                        `).join('') : emptyHtml('No upcoming events.')}
-                    </div>
-
-                    <!-- G. Quick Thought -->
-                    <div class="journal-card">
-                        <div class="journal-card-header">
-                            <h3 class="journal-card-title">Quick Thought</h3>
-                            <button type="button" class="btn btn-sm btn-ghost-journal" id="dashGoThoughts">Thoughts</button>
-                        </div>
-                        ${data.featured_thought ? `
-                            <div class="small">
-                                ${data.featured_thought.title ? `<div class="fw-semibold mb-1">${escapeHtml(data.featured_thought.title)}</div>` : ''}
-                                <div class="text-muted-journal">${escapeHtml(data.featured_thought.content)}</div>
-                            </div>
-                        ` : emptyHtml('Capture a thought anytime with +.')}
+                    <div class="dash-side">
+                        ${section('month', `${formatMonthTitle(data.month)}`, monthBody, { link: 'monthly', linkLabel: 'Open', collapsed: collapsed.has('month') })}
+                        ${section('events', 'Coming up', eventsBody, { link: 'future', linkLabel: 'Future log', collapsed: collapsed.has('events') })}
+                        ${section('goals', 'Goals', goalsBody, { link: 'goals', linkLabel: 'All goals', collapsed: collapsed.has('goals') })}
+                        ${section('thought', 'A thought to remember', thoughtBody, { link: 'thoughts', linkLabel: 'Thoughts', collapsed: collapsed.has('thought') })}
                     </div>
                 </div>
             </div>
         `;
 
-        // Render Today's Tasks
-        const tasksContainer = document.getElementById('dashTasksList');
-        if (data.today_tasks.length === 0) {
-            tasksContainer.innerHTML = emptyHtml('No tasks assigned for today.');
+        // Today's tasks
+        const tasksEl = document.getElementById('dashTasksList');
+        if (tasks.length === 0) {
+            tasksEl.innerHTML = `<div class="dash-empty">A clear day. Add a task above, or enjoy it.</div>`;
         } else {
-            data.today_tasks.forEach(t => {
-                tasksContainer.appendChild(renderTaskRow(t, { onRefresh: () => renderDashboardView(container, navigate) }));
-            });
+            tasks.forEach(t => tasksEl.appendChild(renderTaskRow(t, { onRefresh: refresh })));
         }
 
-        // Render Today's Habits
-        const habitsContainer = document.getElementById('dashHabitsList');
-        if (data.habits.length === 0) {
-            habitsContainer.innerHTML = emptyHtml('No active habits.');
-        } else {
-            habitsContainer.innerHTML = '';
-            data.habits.forEach(h => {
-                const todayLog = h.logs ? h.logs[today] : null;
-                const isDone = todayLog && todayLog.status === 'completed';
-                const isRelapse = todayLog && todayLog.status === 'relapse';
-
-                const row = document.createElement('div');
-                row.className = 'd-flex align-items-center justify-content-between py-2 border-bottom-journal';
-                row.innerHTML = `
-                    <div>
-                        <div class="small fw-medium">${escapeHtml(h.name)}</div>
-                        <div class="text-muted-journal" style="font-size:0.75rem;">
-                            ${h.habit_type === 'reduce' ? 'Reduce / Avoid' : `${h.target_value} ${escapeHtml(h.target_unit || '')}`}
-                            ${todayLog ? ` · <span class="text-capitalize">${escapeHtml(todayLog.status)}</span>` : ''}
-                        </div>
-                    </div>
-                    <div class="d-flex gap-1">
-                        <button type="button" class="btn btn-sm ${isDone ? 'btn-accent' : 'btn-ghost-journal'} btn-habit-done">
-                            ${isDone ? 'Done' : (h.habit_type === 'reduce' ? 'Clean Day' : 'Mark Done')}
-                        </button>
-                        ${h.habit_type === 'reduce' ? `
-                            <button type="button" class="btn btn-sm ${isRelapse ? 'btn-danger' : 'btn-ghost-journal'} btn-habit-relapse">Relapse</button>
-                        ` : ''}
-                    </div>
-                `;
-
-                row.querySelector('.btn-habit-done').addEventListener('click', async () => {
-                    try {
-                        await apiRequest('habits.php', {
-                            method: 'POST',
-                            body: { action: 'log', habit_id: h.id, log_date: today, status: isDone ? 'missed' : 'completed', measured_value: h.target_value },
-                        });
-                        renderDashboardView(container, navigate);
-                    } catch (err) {
-                        showToast(err.message, true);
-                    }
+        // Inline add
+        document.getElementById('dashQuickTask').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const input = document.getElementById('dashQuickTaskInput');
+            const title = input.value.trim();
+            if (!title) return;
+            input.disabled = true;
+            try {
+                await apiRequest('tasks.php', {
+                    method: 'POST',
+                    body: { action: 'create', title, priority: 'medium', origin_type: 'daily', origin_date: today, origin_month: today.slice(0, 7) },
                 });
+                refresh();
+            } catch (err) {
+                showToast(err.message, true);
+                input.disabled = false;
+            }
+        });
 
-                const relBtn = row.querySelector('.btn-habit-relapse');
-                if (relBtn) {
-                    relBtn.addEventListener('click', async () => {
-                        try {
-                            await apiRequest('habits.php', {
-                                method: 'POST',
-                                body: { action: 'log', habit_id: h.id, log_date: today, status: 'relapse' },
-                            });
-                            renderDashboardView(container, navigate);
-                        } catch (err) {
-                            showToast(err.message, true);
-                        }
-                    });
-                }
-
-                habitsContainer.appendChild(row);
-            });
+        // Habit chips (optimistic)
+        const chipsEl = document.getElementById('dashHabitChips');
+        if (chipsEl) {
+            habits.forEach(h => chipsEl.appendChild(buildHabitChip(h, today, refresh)));
         }
 
-        document.getElementById('dashGoDaily').addEventListener('click', () => {
-            appState.currentDate = today;
-            navigate('daily');
+        // Navigation + collapsing
+        container.querySelectorAll('[data-go]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const target = btn.dataset.go;
+                if (target === 'daily') appState.currentDate = today;
+                if (target === 'monthly') appState.currentMonth = data.month;
+                navigate(target);
+            });
         });
-        document.getElementById('dashGoHabits').addEventListener('click', () => navigate('habits'));
-        document.getElementById('dashGoMonthly').addEventListener('click', () => {
-            appState.currentMonth = data.month;
-            navigate('monthly');
+        container.querySelectorAll('[data-toggle]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const card = btn.closest('.dash-card');
+                const isCollapsed = card.classList.toggle('is-collapsed');
+                btn.setAttribute('aria-expanded', String(!isCollapsed));
+                const set = loadCollapsed();
+                if (isCollapsed) set.add(btn.dataset.toggle); else set.delete(btn.dataset.toggle);
+                saveCollapsed(set);
+            });
         });
-        document.getElementById('dashGoGoals').addEventListener('click', () => navigate('goals'));
-        document.getElementById('dashGoFuture').addEventListener('click', () => navigate('future'));
-        document.getElementById('dashGoThoughts').addEventListener('click', () => navigate('thoughts'));
     } catch (err) {
         container.innerHTML = `<div class="alert-journal">${escapeHtml(err.message)}</div>`;
     }
+}
+
+function buildHabitChip(h, today, refresh) {
+    const wrap = document.createElement('div');
+    wrap.className = 'habit-chip-wrap';
+    const log = h.logs ? h.logs[today] : null;
+    const isReduce = h.habit_type === 'reduce';
+    const done = !!log && (log.status === 'completed' || log.status === 'partial');
+    const relapsed = !!log && log.status === 'relapse';
+
+    wrap.innerHTML = `
+        <button type="button" class="habit-chip ${done ? 'is-done' : ''} ${relapsed ? 'is-relapse' : ''}" aria-pressed="${done}">
+            <span class="habit-chip-box"><i class="bi ${relapsed ? 'bi-x' : 'bi-check-lg'}"></i></span>
+            <span class="habit-chip-name">${escapeHtml(h.name)}</span>
+            ${isReduce ? '<span class="habit-chip-tag">clean day</span>' : ''}
+        </button>
+        ${isReduce && !relapsed ? `<button type="button" class="habit-relapse-btn" title="Record a relapse" aria-label="Record a relapse for ${escapeHtml(h.name)}"><i class="bi bi-arrow-counterclockwise"></i></button>` : ''}
+    `;
+
+    const chip = wrap.querySelector('.habit-chip');
+    chip.addEventListener('click', async () => {
+        if (chip.dataset.busy) return;
+        chip.dataset.busy = '1';
+        const wasDone = chip.classList.contains('is-done') || chip.classList.contains('is-relapse');
+        // Optimistic flip, roll back on error
+        chip.classList.toggle('is-done', !wasDone);
+        chip.classList.remove('is-relapse');
+        chip.querySelector('i').className = 'bi bi-check-lg';
+        try {
+            if (wasDone) {
+                await apiRequest('habits.php', { method: 'POST', body: { action: 'clear_log', habit_id: h.id, log_date: today } });
+            } else {
+                await apiRequest('habits.php', {
+                    method: 'POST',
+                    body: { action: 'log', habit_id: h.id, log_date: today, status: 'completed', measured_value: h.target_value },
+                });
+            }
+            refresh();
+        } catch (err) {
+            chip.classList.toggle('is-done', wasDone);
+            showToast(err.message, true);
+        } finally {
+            delete chip.dataset.busy;
+        }
+    });
+
+    const rel = wrap.querySelector('.habit-relapse-btn');
+    if (rel) {
+        rel.addEventListener('click', async () => {
+            try {
+                await apiRequest('habits.php', { method: 'POST', body: { action: 'log', habit_id: h.id, log_date: today, status: 'relapse' } });
+                showToast('Recorded. One day does not undo your progress.');
+                refresh();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
+    return wrap;
 }

@@ -29,7 +29,7 @@ try {
     $service = $app->journal();
 
     if ($method === 'GET') {
-        $month = $_GET['month'] ?? gmdate('Y-m');
+        $month = $_GET['month'] ?? \Everlog\Core\Clock::month();
         $app->sendSuccess($service->getMonthlyPage($userId, $month));
     }
 
@@ -38,7 +38,7 @@ try {
     $action = $_GET['action'] ?? ($body['action'] ?? '');
 
     if ($method === 'POST' && $action === 'save_reflection') {
-        $month = (string)($body['month'] ?? gmdate('Y-m'));
+        $month = (string)($body['month'] ?? \Everlog\Core\Clock::month());
         $app->sendSuccess(['reflection' => $service->saveReflection($userId, $month, $body)]);
     }
 

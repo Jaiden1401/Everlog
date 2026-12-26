@@ -46,10 +46,12 @@ CREATE TABLE IF NOT EXISTS `recurrence_rules` (
   `interval_value` SMALLINT UNSIGNED NOT NULL DEFAULT 1,
   `days_of_week` VARCHAR(32) NULL DEFAULT NULL,
   `day_of_month` TINYINT UNSIGNED NULL DEFAULT NULL,
+  `target` ENUM('daily_page', 'monthly_list') NOT NULL DEFAULT 'daily_page',
   `start_date` DATE NOT NULL,
   `end_date` DATE NULL DEFAULT NULL,
   `status` ENUM('active', 'paused', 'stopped') NOT NULL DEFAULT 'active',
   `last_generated_date` DATE NULL DEFAULT NULL,
+  `deleted_at` DATETIME NULL DEFAULT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -73,6 +75,7 @@ CREATE TABLE IF NOT EXISTS `tasks` (
   `status` ENUM('open', 'completed', 'cancelled') NOT NULL DEFAULT 'open',
   `completed_at` DATETIME NULL DEFAULT NULL,
   `archived_at` DATETIME NULL DEFAULT NULL,
+  `deleted_at` DATETIME NULL DEFAULT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -138,10 +141,12 @@ CREATE TABLE IF NOT EXISTS `journal_entries` (
   `entry_type` ENUM('event', 'note') NOT NULL,
   `scope` ENUM('daily', 'monthly', 'future_log') NOT NULL,
   `entry_date` DATE NULL DEFAULT NULL,
+  `end_date` DATE NULL DEFAULT NULL,
   `entry_month` CHAR(7) NOT NULL,
   `title` VARCHAR(500) NOT NULL,
   `content` TEXT NULL,
   `is_significant` TINYINT(1) NOT NULL DEFAULT 0,
+  `deleted_at` DATETIME NULL DEFAULT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -178,16 +183,20 @@ CREATE TABLE IF NOT EXISTS `goals` (
   `target_year` SMALLINT UNSIGNED NULL DEFAULT NULL,
   `target_month` CHAR(7) NULL DEFAULT NULL,
   `parent_goal_id` INT UNSIGNED NULL DEFAULT NULL,
+  `habit_id` INT UNSIGNED NULL DEFAULT NULL,
   `title` VARCHAR(255) NOT NULL,
   `description` TEXT NULL,
   `target_date` DATE NULL DEFAULT NULL,
   `target_timeframe` VARCHAR(100) NULL DEFAULT NULL,
   `status` ENUM('not_started', 'in_progress', 'paused', 'completed', 'abandoned') NOT NULL DEFAULT 'not_started',
   `progress_pct` TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  `progress_mode` ENUM('manual', 'habit') NOT NULL DEFAULT 'manual',
   `completed_at` DATETIME NULL DEFAULT NULL,
+  `deleted_at` DATETIME NULL DEFAULT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_goals_habit` (`habit_id`),
   KEY `idx_goals_user_type_status` (`user_id`, `goal_type`, `status`),
   KEY `idx_goals_user_year` (`user_id`, `target_year`),
   KEY `idx_goals_user_month` (`user_id`, `target_month`),
@@ -204,6 +213,7 @@ CREATE TABLE IF NOT EXISTS `goal_milestones` (
   `title` VARCHAR(255) NOT NULL,
   `is_completed` TINYINT(1) NOT NULL DEFAULT 0,
   `completed_at` DATETIME NULL DEFAULT NULL,
+  `deleted_at` DATETIME NULL DEFAULT NULL,
   `sort_order` INT NOT NULL DEFAULT 0,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -249,6 +259,7 @@ CREATE TABLE IF NOT EXISTS `habits` (
   `start_date` DATE NOT NULL,
   `end_date` DATE NULL DEFAULT NULL,
   `status` ENUM('active', 'paused', 'archived') NOT NULL DEFAULT 'active',
+  `deleted_at` DATETIME NULL DEFAULT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -286,6 +297,7 @@ CREATE TABLE IF NOT EXISTS `thoughts` (
   `content` TEXT NOT NULL,
   `category` VARCHAR(100) NULL DEFAULT NULL,
   `is_pinned` TINYINT(1) NOT NULL DEFAULT 0,
+  `deleted_at` DATETIME NULL DEFAULT NULL,
   `captured_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -315,3 +327,51 @@ CREATE TABLE IF NOT EXISTS `thought_tags` (
   CONSTRAINT `fk_tt_tag`
     FOREIGN KEY (`tag_id`) REFERENCES `tags` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------
+-- 7. Added by migration 001 (included here so a fresh install matches)
+-- ---------------------------------------------------------------------------
+ALTER TABLE `goals`
+  ADD CONSTRAINT `fk_goals_habit`
+    FOREIGN KEY (`habit_id`) REFERENCES `habits` (`id`) ON DELETE SET NULL;
+
+CREATE TABLE IF NOT EXISTS `goal_months` (
+  `goal_id` INT UNSIGNED NOT NULL,
+  `month_key` CHAR(7) NOT NULL,
+  `user_id` INT UNSIGNED NOT NULL,
+  `note` VARCHAR(500) NULL DEFAULT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`goal_id`, `month_key`),
+  KEY `idx_goal_months_user_month` (`user_id`, `month_key`),
+  CONSTRAINT `fk_goal_months_user`
+    FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_goal_months_goal`
+    FOREIGN KEY (`goal_id`) REFERENCES `goals` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `habit_versions` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL,
+  `habit_id` INT UNSIGNED NOT NULL,
+  `name` VARCHAR(255) NOT NULL,
+  `habit_type` ENUM('binary', 'frequency', 'quantity', 'reduce') NOT NULL,
+  `target_value` DECIMAL(10, 2) NOT NULL,
+  `target_unit` VARCHAR(50) NULL DEFAULT NULL,
+  `frequency_period` ENUM('daily', 'weekly', 'monthly') NOT NULL,
+  `valid_until` DATE NOT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_habit_versions_habit` (`habit_id`, `valid_until`),
+  CONSTRAINT `fk_habit_versions_user`
+    FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_habit_versions_habit`
+    FOREIGN KEY (`habit_id`) REFERENCES `habits` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `schema_migrations` (
+  `name` VARCHAR(190) NOT NULL,
+  `applied_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO `schema_migrations` (`name`) VALUES ('001_phase1_foundations.sql');

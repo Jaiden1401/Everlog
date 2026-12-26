@@ -1,10 +1,12 @@
 import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
-import { escapeHtml, formatMonthTitle, formatShortDate, loadingHtml, emptyHtml, showToast } from '../utils.js';
+import { bindRowMenu, menuButtonHtml, softDelete } from '../components/actions.js';
+import { openEntryEditor } from '../components/entryEditor.js';
+import { escapeHtml, formatMonthTitle, formatShortDate, emptyHtml, showToast, startLoading } from '../utils.js';
 
 export async function renderFutureLogView(container) {
     const year = appState.currentYear || new Date().getFullYear();
-    container.innerHTML = loadingHtml('Loading future log...');
+    startLoading(container, 'Loading future log...');
 
     try {
         const data = await apiRequest('future_log.php', { params: { year } });
@@ -88,20 +90,17 @@ export async function renderFutureLogView(container) {
                                 <span class="text-muted-journal me-1">${ev.entry_date ? escapeHtml(formatShortDate(ev.entry_date).split(',')[0]) : ''}</span>
                                 <span>${escapeHtml(ev.title)}</span>
                             </div>
-                            <button type="button" class="icon-btn btn-del-fl" data-id="${ev.id}" title="Remove"><i class="bi bi-trash3"></i></button>
+                            ${menuButtonHtml('Event actions')}
                         </div>
                     `).join('')}
                 </div>
             `;
-            col.querySelectorAll('.btn-del-fl').forEach(btn => {
-                btn.addEventListener('click', async () => {
-                    try {
-                        await apiRequest('future_log.php', { method: 'POST', body: { action: 'delete_entry', id: Number(btn.dataset.id) } });
-                        reload();
-                    } catch (err) {
-                        showToast(err.message, true);
-                    }
-                });
+            col.querySelectorAll('.border-bottom-journal').forEach((rowEl, idx) => {
+                const ev = events[idx];
+                bindRowMenu(rowEl.querySelector('.row-menu-btn'), () => [
+                    { label: 'Edit', icon: 'bi-pencil', onClick: () => openEntryEditor(ev, 'future_log.php', reload) },
+                    { label: 'Delete', icon: 'bi-trash3', danger: true, onClick: () => softDelete('entry', ev.id, ev.title, reload) },
+                ]);
             });
             grid.appendChild(col);
         });

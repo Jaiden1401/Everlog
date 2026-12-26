@@ -10,3 +10,9 @@ Options -Indexes
 <FilesMatch "^\.">
     Require all denied
 </FilesMatch>
+
+# PWA: correct MIME type for the web app manifest, and never cache the service worker itself
+AddType application/manifest+json .webmanifest
+<Files "sw.js">
+    Header set Cache-Control "no-cache"
+</Files>

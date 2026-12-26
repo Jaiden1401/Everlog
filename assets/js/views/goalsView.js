@@ -1,12 +1,13 @@
 import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
-import { escapeHtml, loadingHtml, emptyHtml, showToast } from '../utils.js';
+import { bindRowMenu, menuButtonHtml, softDelete } from '../components/actions.js';
+import { escapeHtml, loadingHtml, emptyHtml, showToast, startLoading } from '../utils.js';
 
 let activeGoalTab = 'annual';
 
 export async function renderGoalsView(container) {
     const year = appState.currentYear || new Date().getFullYear();
-    container.innerHTML = loadingHtml('Loading goals...');
+    startLoading(container, 'Loading goals...');
 
     try {
         const res = await apiRequest('goals.php');
@@ -66,11 +67,14 @@ export async function renderGoalsView(container) {
                 card.style.cursor = 'pointer';
                 card.innerHTML = `
                     <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-                        <div>
+                        <div class="min-w-0">
                             <div class="fw-semibold">${escapeHtml(g.title)}</div>
                             ${g.description ? `<div class="small text-muted-journal">${escapeHtml(g.description)}</div>` : ''}
                         </div>
-                        <span class="tag-pill text-capitalize">${escapeHtml(g.status.replace('_', ' '))}</span>
+                        <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                            <span class="tag-pill text-capitalize">${escapeHtml(g.status.replace('_', ' '))}</span>
+                            ${menuButtonHtml('Goal actions')}
+                        </div>
                     </div>
                     <div class="d-flex justify-content-between small text-muted-journal mb-1">
                         <span>${g.target_month || g.target_year || g.target_timeframe || 'Ongoing'}</span>
@@ -79,6 +83,11 @@ export async function renderGoalsView(container) {
                     <div class="progress-journal"><div class="progress-journal-bar" style="width:${g.progress_pct}%"></div></div>
                 `;
                 card.addEventListener('click', () => openGoalDetailModal(g.id, reload));
+                bindRowMenu(card.querySelector('.row-menu-btn'), () => [
+                    { label: 'Open & update progress', icon: 'bi-graph-up', onClick: () => openGoalDetailModal(g.id, reload) },
+                    { label: 'Edit details', icon: 'bi-pencil', onClick: () => openGoalDetailModal(g.id, reload, true) },
+                    { label: 'Delete', icon: 'bi-trash3', danger: true, onClick: () => softDelete('goal', g.id, g.title, reload) },
+                ]);
                 listEl.appendChild(card);
             });
         }
@@ -144,7 +153,7 @@ function openCreateGoalModal(year, onDone) {
     modal.show();
 }
 
-async function openGoalDetailModal(goalId, onDone) {
+async function openGoalDetailModal(goalId, onDone, openEdit = false) {
     const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('appModal'));
     document.getElementById('appModalTitle').textContent = 'Goal Progress & History';
     const body = document.getElementById('appModalBody');
@@ -156,9 +165,11 @@ async function openGoalDetailModal(goalId, onDone) {
         const g = res.goal;
 
         const milestonesHtml = (g.milestones || []).map(m => `
-            <div class="d-flex align-items-center gap-2 py-1 small">
+            <div class="d-flex align-items-center gap-2 py-1 small ms-row" data-mid="${m.id}">
                 <input type="checkbox" class="form-check-input m-0 ms-toggle" data-mid="${m.id}" ${m.is_completed ? 'checked' : ''}>
-                <span class="${m.is_completed ? 'text-decoration-line-through text-muted-journal' : ''}">${escapeHtml(m.title)}</span>
+                <span class="ms-title flex-grow-1 ${m.is_completed ? 'text-decoration-line-through text-muted-journal' : ''}">${escapeHtml(m.title)}</span>
+                <button type="button" class="icon-btn icon-btn-sm ms-edit" title="Rename milestone"><i class="bi bi-pencil"></i></button>
+                <button type="button" class="icon-btn icon-btn-sm ms-del" title="Delete milestone"><i class="bi bi-trash3"></i></button>
             </div>
         `).join('');
 
@@ -175,6 +186,34 @@ async function openGoalDetailModal(goalId, onDone) {
         body.innerHTML = `
             <h6 class="fw-semibold mb-1">${escapeHtml(g.title)}</h6>
             ${g.description ? `<p class="small text-muted-journal mb-3">${escapeHtml(g.description)}</p>` : ''}
+
+            <details class="mb-3 edit-details" ${openEdit ? 'open' : ''}>
+                <summary class="small text-muted-journal"><i class="bi bi-pencil me-1"></i>Edit details</summary>
+                <form id="editGoalForm" class="pt-3">
+                    <div class="mb-2">
+                        <label class="form-label small text-muted-journal">Title</label>
+                        <input type="text" id="egTitle" class="form-control journal-input" value="${escapeHtml(g.title)}" required maxlength="255">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small text-muted-journal">Description</label>
+                        <textarea id="egDesc" class="form-control journal-input" rows="2">${escapeHtml(g.description || '')}</textarea>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        ${g.goal_type === 'annual' ? `<div class="col-6"><label class="form-label small text-muted-journal">Year</label>
+                            <input type="number" id="egYear" class="form-control journal-input" min="1900" max="2200" value="${g.target_year || ''}"></div>` : ''}
+                        ${g.goal_type === 'monthly' ? `<div class="col-6"><label class="form-label small text-muted-journal">Month</label>
+                            <input type="month" id="egMonth" class="form-control journal-input" value="${g.target_month || ''}"></div>` : ''}
+                        <div class="col-6"><label class="form-label small text-muted-journal">Target date</label>
+                            <input type="date" id="egDate" class="form-control journal-input" value="${g.target_date || ''}"></div>
+                        ${g.goal_type === 'long_term' ? `<div class="col-6"><label class="form-label small text-muted-journal">Timeframe</label>
+                            <input type="text" id="egTimeframe" class="form-control journal-input" placeholder="e.g. 3 years" value="${escapeHtml(g.target_timeframe || '')}"></div>` : ''}
+                    </div>
+                    <div class="d-flex justify-content-between">
+                        <button type="submit" class="btn btn-sm btn-accent">Save details</button>
+                        <button type="button" class="btn btn-sm btn-ghost-journal text-danger-journal" id="deleteGoalBtn"><i class="bi bi-trash3 me-1"></i>Delete goal</button>
+                    </div>
+                </form>
+            </details>
 
             <form id="updateGoalForm" class="mb-4 p-3 rounded" style="background:var(--bg-base);border:1px solid var(--border-subtle);">
                 <div class="row g-2 mb-2">
@@ -208,6 +247,72 @@ async function openGoalDetailModal(goalId, onDone) {
             <h6 class="small fw-semibold text-muted-journal text-uppercase mb-2">History</h6>
             <div>${updatesHtml}</div>
         `;
+
+        document.getElementById('editGoalForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const payload = {
+                action: 'update',
+                id: goalId,
+                title: document.getElementById('egTitle').value.trim(),
+                description: document.getElementById('egDesc').value.trim(),
+                target_date: document.getElementById('egDate').value || null,
+            };
+            const yr = document.getElementById('egYear');
+            const mo = document.getElementById('egMonth');
+            const tf = document.getElementById('egTimeframe');
+            if (yr) payload.target_year = Number(yr.value) || null;
+            if (mo) payload.target_month = mo.value || null;
+            if (tf) payload.target_timeframe = tf.value.trim();
+            try {
+                await apiRequest('goals.php', { method: 'POST', body: payload });
+                showToast('Goal updated');
+                openGoalDetailModal(goalId, onDone);
+                onDone();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+
+        document.getElementById('deleteGoalBtn').addEventListener('click', () => {
+            modal.hide();
+            softDelete('goal', goalId, g.title, onDone);
+        });
+
+        body.querySelectorAll('.ms-row').forEach(rowEl => {
+            const mid = Number(rowEl.dataset.mid);
+            const titleEl = rowEl.querySelector('.ms-title');
+            rowEl.querySelector('.ms-del').addEventListener('click', () => {
+                softDelete('milestone', mid, titleEl.textContent, () => openGoalDetailModal(goalId, onDone));
+            });
+            rowEl.querySelector('.ms-edit').addEventListener('click', () => {
+                const input = document.createElement('input');
+                input.type = 'text';
+                input.className = 'form-control form-control-sm journal-input flex-grow-1';
+                input.value = titleEl.textContent;
+                input.maxLength = 255;
+                titleEl.replaceWith(input);
+                input.focus();
+                input.select();
+                let finished = false;
+                const save = async () => {
+                    if (finished) return;
+                    finished = true;
+                    const val = input.value.trim();
+                    if (!val || val === titleEl.textContent) { openGoalDetailModal(goalId, onDone); return; }
+                    try {
+                        await apiRequest('goals.php', { method: 'POST', body: { action: 'update_milestone', milestone_id: mid, title: val } });
+                    } catch (err) {
+                        showToast(err.message, true);
+                    }
+                    openGoalDetailModal(goalId, onDone);
+                };
+                input.addEventListener('keydown', (ev) => {
+                    if (ev.key === 'Enter') { ev.preventDefault(); save(); }
+                    if (ev.key === 'Escape') { finished = true; openGoalDetailModal(goalId, onDone); }
+                });
+                input.addEventListener('blur', save);
+            });
+        });
 
         document.getElementById('updateGoalForm').addEventListener('submit', async (e) => {
             e.preventDefault();

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Everlog\Services;
 
+use Everlog\Core\Clock;
 use Everlog\Core\Database;
 use Everlog\Core\Response;
 use Everlog\Core\Validator;
@@ -32,7 +33,7 @@ class HabitService
             'SELECT DISTINCT h.*
              FROM habits h
              LEFT JOIN habit_logs hl ON hl.habit_id = h.id AND hl.log_date BETWEEN :ms1 AND :me1
-             WHERE h.user_id = :uid
+             WHERE h.user_id = :uid AND h.deleted_at IS NULL
                AND (
                  (h.scope = "permanent" AND h.start_date <= :me2 AND (h.end_date IS NULL OR h.end_date >= :ms2))
                  OR (h.scope = "month_specific" AND h.specific_month = :mo)
@@ -120,11 +121,11 @@ class HabitService
             ? $input['scope']
             : 'permanent';
         $specificMonth = $scope === 'month_specific'
-            ? (!empty($input['specific_month']) && Validator::isValidMonth($input['specific_month']) ? $input['specific_month'] : gmdate('Y-m'))
+            ? (!empty($input['specific_month']) && Validator::isValidMonth($input['specific_month']) ? $input['specific_month'] : Clock::month())
             : null;
         $startDate = !empty($input['start_date']) && Validator::isValidDate($input['start_date'])
             ? $input['start_date']
-            : ($specificMonth ? $specificMonth . '-01' : gmdate('Y-m-d'));
+            : ($specificMonth ? $specificMonth . '-01' : Clock::today());
 
         $stmt = $this->db->prepare(
             'INSERT INTO habits (user_id, name, description, habit_type, target_value, target_unit, frequency_period, scope, specific_month, start_date, status)
@@ -162,20 +163,77 @@ class HabitService
             ? (float)$input['target_value']
             : (float)$habit['target_value'];
         $targetUnit = array_key_exists('target_unit', $input) ? Validator::nullableStr($input['target_unit'], 50) : $habit['target_unit'];
+        $habitType = isset($input['habit_type']) && Validator::isValidEnum($input['habit_type'], ['binary', 'frequency', 'quantity', 'reduce'])
+            ? $input['habit_type'] : $habit['habit_type'];
+        $freqPeriod = isset($input['frequency_period']) && Validator::isValidEnum($input['frequency_period'], ['daily', 'weekly', 'monthly'])
+            ? $input['frequency_period'] : $habit['frequency_period'];
+        $scope = isset($input['scope']) && Validator::isValidEnum($input['scope'], ['permanent', 'month_specific'])
+            ? $input['scope'] : $habit['scope'];
+        $specificMonth = $habit['specific_month'];
+        if ($scope === 'month_specific') {
+            if (!empty($input['specific_month']) && Validator::isValidMonth((string)$input['specific_month'])) {
+                $specificMonth = (string)$input['specific_month'];
+            } elseif ($specificMonth === null) {
+                $specificMonth = Clock::month();
+            }
+        } else {
+            $specificMonth = null;
+        }
+        $startDate = !empty($input['start_date']) && Validator::isValidDate((string)$input['start_date'])
+            ? (string)$input['start_date'] : $habit['start_date'];
+        $endDate = $habit['end_date'];
+        if (array_key_exists('end_date', $input)) {
+            $endDate = !empty($input['end_date']) && Validator::isValidDate((string)$input['end_date']) ? (string)$input['end_date'] : null;
+        }
 
-        $upd = $this->db->prepare(
-            'UPDATE habits SET name = :name, description = :desc, status = :st, target_value = :tval, target_unit = :tunit
-             WHERE id = :id AND user_id = :uid'
-        );
-        $upd->execute([
-            ':name'  => $name,
-            ':desc'  => $description,
-            ':st'    => $status,
-            ':tval'  => $targetValue,
-            ':tunit' => $targetUnit,
-            ':id'    => $habitId,
-            ':uid'   => $userId,
-        ]);
+        $configChanged = $name !== $habit['name']
+            || $habitType !== $habit['habit_type']
+            || $freqPeriod !== $habit['frequency_period']
+            || $targetUnit !== $habit['target_unit']
+            || abs($targetValue - (float)$habit['target_value']) > 0.0001;
+
+        $this->db->beginTransaction();
+        try {
+            if ($configChanged) {
+                // Snapshot the previous configuration so past targets are never lost.
+                $snap = $this->db->prepare(
+                    'INSERT INTO habit_versions (user_id, habit_id, name, habit_type, target_value, target_unit, frequency_period, valid_until)
+                     VALUES (:uid, :hid, :name, :htype, :tval, :tunit, :fper, :until)'
+                );
+                $snap->execute([
+                    ':uid' => $userId, ':hid' => $habitId, ':name' => $habit['name'],
+                    ':htype' => $habit['habit_type'], ':tval' => $habit['target_value'],
+                    ':tunit' => $habit['target_unit'], ':fper' => $habit['frequency_period'],
+                    ':until' => Clock::today(),
+                ]);
+            }
+
+            $upd = $this->db->prepare(
+                'UPDATE habits SET name = :name, description = :desc, status = :st, target_value = :tval, target_unit = :tunit,
+                        habit_type = :htype, frequency_period = :fper, scope = :scope, specific_month = :smon,
+                        start_date = :sdate, end_date = :edate
+                 WHERE id = :id AND user_id = :uid'
+            );
+            $upd->execute([
+                ':name'  => $name,
+                ':desc'  => $description,
+                ':st'    => $status,
+                ':tval'  => $targetValue,
+                ':tunit' => $targetUnit,
+                ':htype' => $habitType,
+                ':fper'  => $freqPeriod,
+                ':scope' => $scope,
+                ':smon'  => $specificMonth,
+                ':sdate' => $startDate,
+                ':edate' => $endDate,
+                ':id'    => $habitId,
+                ':uid'   => $userId,
+            ]);
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
 
         return $this->getOwnedHabit($userId, $habitId);
     }
@@ -183,7 +241,11 @@ class HabitService
     public function logHabit(int $userId, int $habitId, array $input): array
     {
         $this->getOwnedHabit($userId, $habitId);
-        $logDate = !empty($input['log_date']) && Validator::isValidDate($input['log_date']) ? $input['log_date'] : gmdate('Y-m-d');
+        $today = Clock::today();
+        $logDate = !empty($input['log_date']) && Validator::isValidDate((string)$input['log_date']) ? (string)$input['log_date'] : $today;
+        if ($logDate > $today) {
+            Response::error('You can record a habit for today or a past day, but not the future.', 422);
+        }
         $status = Validator::isValidEnum($input['status'] ?? '', ['completed', 'missed', 'relapse', 'partial'])
             ? $input['status']
             : 'completed';
@@ -214,9 +276,20 @@ class HabitService
         return $get->fetch();
     }
 
+    /** Removes a single day's record (an "un-tick"). The habit itself and every other day are untouched. */
+    public function clearLog(int $userId, int $habitId, string $date): void
+    {
+        $this->getOwnedHabit($userId, $habitId);
+        if (!Validator::isValidDate($date)) {
+            Response::error('Invalid date.', 422);
+        }
+        $stmt = $this->db->prepare('DELETE FROM habit_logs WHERE habit_id = :hid AND user_id = :uid AND log_date = :d');
+        $stmt->execute([':hid' => $habitId, ':uid' => $userId, ':d' => $date]);
+    }
+
     private function getOwnedHabit(int $userId, int $habitId): array
     {
-        $stmt = $this->db->prepare('SELECT * FROM habits WHERE id = :id AND user_id = :uid LIMIT 1');
+        $stmt = $this->db->prepare('SELECT * FROM habits WHERE id = :id AND user_id = :uid AND deleted_at IS NULL LIMIT 1');
         $stmt->execute([':id' => $habitId, ':uid' => $userId]);
         $row = $stmt->fetch();
         if (!$row) {

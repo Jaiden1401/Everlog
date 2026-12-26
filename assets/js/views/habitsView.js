@@ -1,10 +1,11 @@
 import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
-import { addMonths, currentMonthStr, escapeHtml, formatMonthTitle, loadingHtml, emptyHtml, showToast, todayStr } from '../utils.js';
+import { softDelete } from '../components/actions.js';
+import { addMonths, currentMonthStr, escapeHtml, formatMonthTitle, emptyHtml, showToast, todayStr, startLoading } from '../utils.js';
 
 export async function renderHabitsView(container) {
     const month = appState.currentMonth || currentMonthStr();
-    container.innerHTML = loadingHtml('Loading habits...');
+    startLoading(container, 'Loading habits...');
 
     try {
         const data = await apiRequest('habits.php', { params: { month } });
@@ -51,14 +52,18 @@ export async function renderHabitsView(container) {
             const logs = h.logs || {};
             const monthDone = Object.values(logs).filter(l => l.status === 'completed').length;
             const monthRelapse = Object.values(logs).filter(l => l.status === 'relapse').length;
+            const todayLog = logs[today];
+            const todayDone = !!todayLog && (todayLog.status === 'completed' || todayLog.status === 'partial');
 
             let dotsHtml = '';
             for (let d = 1; d <= daysInMonth; d++) {
                 const dStr = `${month}-${String(d).padStart(2, '0')}`;
                 const log = logs[dStr];
                 const st = log ? log.status : '';
-                dotsHtml += `<button type="button" class="btn p-0 border-0 bg-transparent habit-day-btn" data-date="${dStr}" title="${dStr}: ${st || 'unlogged'}${log && log.note ? ' — ' + escapeHtml(log.note) : ''}">
-                    <span class="habit-dot ${st}" style="width:14px;height:14px;"></span>
+                const future = dStr > today;
+                dotsHtml += `<button type="button" class="habit-day-btn ${future ? 'is-future' : ''} ${dStr === today ? 'is-today' : ''}" data-date="${dStr}" ${future ? 'disabled' : ''}
+                    title="${dStr}: ${st || (future ? 'upcoming' : 'not logged')}${log && log.note ? ' — ' + escapeHtml(log.note) : ''}" aria-label="${dStr} ${st || 'not logged'}">
+                    <span class="habit-dot ${st}"></span><span class="habit-day-num">${d}</span>
                 </button>`;
             }
 
@@ -82,10 +87,11 @@ export async function renderHabitsView(container) {
                     · All-time logged: <strong>${h.stats.total_logged}</strong> days (${h.stats.total_completed} successful)
                 </div>
 
-                <div class="d-flex flex-wrap gap-1 mb-3">${dotsHtml}</div>
+                <div class="habit-day-grid mb-2">${dotsHtml}</div>
+                <div class="small text-muted-journal mb-3">Tap any past day to record or change it.</div>
 
                 <div class="d-flex flex-wrap gap-2">
-                    <button type="button" class="btn btn-sm btn-accent btn-log-today">${h.habit_type === 'reduce' ? 'Log Clean Today' : 'Log Today Done'}</button>
+                    <button type="button" class="btn btn-sm ${todayDone ? 'btn-ghost-journal' : 'btn-accent'} btn-log-today">${todayDone ? '✓ Done today (tap to undo)' : (h.habit_type === 'reduce' ? 'Log clean day today' : 'Done today')}</button>
                     ${h.habit_type === 'reduce' ? `<button type="button" class="btn btn-sm btn-ghost-journal btn-log-relapse">Log Relapse</button>` : ''}
                 </div>
             `;
@@ -96,11 +102,16 @@ export async function renderHabitsView(container) {
 
             card.querySelector('.btn-log-today').addEventListener('click', async () => {
                 try {
-                    await apiRequest('habits.php', {
-                        method: 'POST',
-                        body: { action: 'log', habit_id: h.id, log_date: today, status: 'completed', measured_value: h.target_value },
-                    });
-                    showToast('Habit logged for today');
+                    if (todayDone) {
+                        await apiRequest('habits.php', { method: 'POST', body: { action: 'clear_log', habit_id: h.id, log_date: today } });
+                        showToast('Today cleared');
+                    } else {
+                        await apiRequest('habits.php', {
+                            method: 'POST',
+                            body: { action: 'log', habit_id: h.id, log_date: today, status: 'completed', measured_value: h.target_value },
+                        });
+                        showToast('Logged for today');
+                    }
                     reload();
                 } catch (err) {
                     showToast(err.message, true);
@@ -147,9 +158,26 @@ function openLogHabitModal(habit, date, onDone, defaultStatus = 'completed') {
                 <label class="form-label small text-muted-journal">Note (optional)</label>
                 <textarea id="lhNote" class="form-control journal-input" rows="2" placeholder="Reflection or context...">${escapeHtml(existing?.note || '')}</textarea>
             </div>
-            <button type="submit" class="btn btn-accent w-100">Save Log</button>
+            <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-accent flex-grow-1">Save</button>
+                ${existing ? `<button type="button" class="btn btn-ghost-journal" id="lhClear">Clear this day</button>` : ''}
+            </div>
         </form>
     `;
+
+    const clearBtn = document.getElementById('lhClear');
+    if (clearBtn) {
+        clearBtn.addEventListener('click', async () => {
+            try {
+                await apiRequest('habits.php', { method: 'POST', body: { action: 'clear_log', habit_id: habit.id, log_date: date } });
+                modal.hide();
+                showToast('Day cleared');
+                onDone();
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        });
+    }
 
     document.getElementById('logHabitForm').addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -246,25 +274,91 @@ function openCreateHabitModal(month, onDone) {
 
 function openEditHabitModal(habit, onDone) {
     const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('appModal'));
-    document.getElementById('appModalTitle').textContent = 'Edit Habit';
+    document.getElementById('appModalTitle').textContent = 'Edit habit';
+    const sel = (a, b) => (a === b ? 'selected' : '');
     document.getElementById('appModalBody').innerHTML = `
-        <p class="small text-muted-journal">Editing or archiving preserves all historical habit records.</p>
+        <p class="small text-muted-journal">Your past records stay exactly as they were. If you change a target, the previous setting is kept in the habit's history.</p>
         <form id="editHabitForm">
             <div class="mb-2">
                 <label class="form-label small text-muted-journal">Name</label>
-                <input type="text" id="ehName" class="form-control journal-input" value="${escapeHtml(habit.name)}" required>
+                <input type="text" id="ehName" class="form-control journal-input" value="${escapeHtml(habit.name)}" required maxlength="255">
+            </div>
+            <div class="mb-2">
+                <label class="form-label small text-muted-journal">Description</label>
+                <textarea id="ehDesc" class="form-control journal-input" rows="2">${escapeHtml(habit.description || '')}</textarea>
+            </div>
+            <div class="row g-2 mb-2">
+                <div class="col-6">
+                    <label class="form-label small text-muted-journal">Kind</label>
+                    <select id="ehType" class="form-select journal-input">
+                        <option value="binary" ${sel(habit.habit_type, 'binary')}>Done / not done</option>
+                        <option value="frequency" ${sel(habit.habit_type, 'frequency')}>Times per period</option>
+                        <option value="quantity" ${sel(habit.habit_type, 'quantity')}>Quantity</option>
+                        <option value="reduce" ${sel(habit.habit_type, 'reduce')}>Reduce / avoid</option>
+                    </select>
+                </div>
+                <div class="col-6">
+                    <label class="form-label small text-muted-journal">Per</label>
+                    <select id="ehPeriod" class="form-select journal-input">
+                        <option value="daily" ${sel(habit.frequency_period, 'daily')}>Day</option>
+                        <option value="weekly" ${sel(habit.frequency_period, 'weekly')}>Week</option>
+                        <option value="monthly" ${sel(habit.frequency_period, 'monthly')}>Month</option>
+                    </select>
+                </div>
+            </div>
+            <div class="row g-2 mb-2">
+                <div class="col-6">
+                    <label class="form-label small text-muted-journal">Target</label>
+                    <input type="number" id="ehTarget" class="form-control journal-input" min="0.5" step="0.5" value="${Number(habit.target_value)}">
+                </div>
+                <div class="col-6">
+                    <label class="form-label small text-muted-journal">Unit</label>
+                    <input type="text" id="ehUnit" class="form-control journal-input" value="${escapeHtml(habit.target_unit || '')}" maxlength="50">
+                </div>
+            </div>
+            <div class="row g-2 mb-2">
+                <div class="col-6">
+                    <label class="form-label small text-muted-journal">Applies</label>
+                    <select id="ehScope" class="form-select journal-input">
+                        <option value="permanent" ${sel(habit.scope, 'permanent')}>Every month</option>
+                        <option value="month_specific" ${sel(habit.scope, 'month_specific')}>One month only</option>
+                    </select>
+                </div>
+                <div class="col-6" id="ehMonthWrap">
+                    <label class="form-label small text-muted-journal">Month</label>
+                    <input type="month" id="ehMonth" class="form-control journal-input" value="${habit.specific_month || ''}">
+                </div>
+            </div>
+            <div class="row g-2 mb-2">
+                <div class="col-6">
+                    <label class="form-label small text-muted-journal">Starts</label>
+                    <input type="date" id="ehStart" class="form-control journal-input" value="${habit.start_date || ''}">
+                </div>
+                <div class="col-6">
+                    <label class="form-label small text-muted-journal">Ends (optional)</label>
+                    <input type="date" id="ehEnd" class="form-control journal-input" value="${habit.end_date || ''}">
+                </div>
             </div>
             <div class="mb-3">
                 <label class="form-label small text-muted-journal">Status</label>
                 <select id="ehStatus" class="form-select journal-input">
-                    <option value="active" ${habit.status === 'active' ? 'selected' : ''}>Active</option>
-                    <option value="paused" ${habit.status === 'paused' ? 'selected' : ''}>Paused</option>
-                    <option value="archived" ${habit.status === 'archived' ? 'selected' : ''}>Archived</option>
+                    <option value="active" ${sel(habit.status, 'active')}>Active</option>
+                    <option value="paused" ${sel(habit.status, 'paused')}>Paused</option>
+                    <option value="archived" ${sel(habit.status, 'archived')}>Archived</option>
                 </select>
             </div>
-            <button type="submit" class="btn btn-accent w-100">Save Changes</button>
+            <div class="d-flex justify-content-between">
+                <button type="submit" class="btn btn-accent">Save changes</button>
+                <button type="button" class="btn btn-ghost-journal text-danger-journal" id="ehDelete"><i class="bi bi-trash3 me-1"></i>Delete</button>
+            </div>
         </form>
     `;
+
+    const scopeSel = document.getElementById('ehScope');
+    const monthWrap = document.getElementById('ehMonthWrap');
+    const syncScope = () => monthWrap.classList.toggle('d-none', scopeSel.value !== 'month_specific');
+    scopeSel.addEventListener('change', syncScope);
+    syncScope();
 
     document.getElementById('editHabitForm').addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -275,6 +369,15 @@ function openEditHabitModal(habit, onDone) {
                     action: 'update',
                     id: habit.id,
                     name: document.getElementById('ehName').value.trim(),
+                    description: document.getElementById('ehDesc').value.trim(),
+                    habit_type: document.getElementById('ehType').value,
+                    frequency_period: document.getElementById('ehPeriod').value,
+                    target_value: Number(document.getElementById('ehTarget').value || 1),
+                    target_unit: document.getElementById('ehUnit').value.trim(),
+                    scope: scopeSel.value,
+                    specific_month: document.getElementById('ehMonth').value || null,
+                    start_date: document.getElementById('ehStart').value || null,
+                    end_date: document.getElementById('ehEnd').value || null,
                     status: document.getElementById('ehStatus').value,
                 },
             });
@@ -284,6 +387,11 @@ function openEditHabitModal(habit, onDone) {
         } catch (err) {
             showToast(err.message, true);
         }
+    });
+
+    document.getElementById('ehDelete').addEventListener('click', () => {
+        modal.hide();
+        softDelete('habit', habit.id, habit.name, onDone);
     });
     modal.show();
 }

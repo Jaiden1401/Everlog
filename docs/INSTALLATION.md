@@ -11,10 +11,16 @@
    ```bash
    mysql -u root -p
    ```
-2. Import the schema (this creates a dedicated `everlog` database so other apps on the server are unaffected):
+2. **Fresh install** — import the schema (this creates a dedicated `everlog` database so other apps on the server are unaffected). It already includes every migration:
    ```bash
    mysql -u root -p < database/schema.sql
    ```
+   **Existing install (upgrading)** — do NOT re-import `schema.sql`. Apply the new migrations instead (additive and non-destructive; back up first with `mysqldump everlog > everlog-backup.sql`):
+   ```bash
+   php database/migrate.php --status   # shows applied / pending
+   php database/migrate.php            # applies pending migrations
+   ```
+   The deploy workflow only pulls code, so run `migrate.php` on the server after deploying a release that adds a migration. The database user needs `ALTER` and `CREATE` (already in the grant below).
 3. Create a dedicated MySQL user for Everlog:
    ```sql
    CREATE USER 'everlog_user'@'localhost' IDENTIFIED BY 'STRONG_PASSWORD_HERE';
@@ -52,3 +58,6 @@ Point your VirtualHost `DocumentRoot` to the Everlog directory and allow `.htacc
 </VirtualHost>
 ```
 Using HTTPS is strongly recommended so PHP session cookies automatically carry the `Secure` flag.
+
+## 5. Installing as an app (PWA)
+Everlog ships a web app manifest and service worker, so over HTTPS it can be added to a phone's home screen ("Add to Home Screen") and opens full-screen. The service worker only caches the app shell (pages, scripts, styles, icons). It never caches `api/` responses, so journal data is not stored by it.

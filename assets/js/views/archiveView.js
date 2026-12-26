@@ -1,9 +1,9 @@
 import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
-import { escapeHtml, formatMonthTitle, loadingHtml, emptyHtml } from '../utils.js';
+import { escapeHtml, formatMonthTitle, loadingHtml, emptyHtml, startLoading } from '../utils.js';
 
 export async function renderArchiveView(container, navigate) {
-    container.innerHTML = loadingHtml('Loading journal archive...');
+    startLoading(container, 'Loading journal archive...');
 
     try {
         const data = await apiRequest('archive.php');

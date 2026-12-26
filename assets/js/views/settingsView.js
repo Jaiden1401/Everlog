@@ -1,9 +1,10 @@
 import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
-import { escapeHtml, loadingHtml, showToast, todayStr } from '../utils.js';
+import { bindRowMenu, menuButtonHtml, openAppModal, softDelete } from '../components/actions.js';
+import { escapeHtml, setUserTimeZone, showToast, todayStr, startLoading } from '../utils.js';
 
 export async function renderSettingsView(container) {
-    container.innerHTML = loadingHtml('Loading settings...');
+    startLoading(container, 'Loading settings...');
 
     try {
         const [setRes, recRes] = await Promise.all([
@@ -48,7 +49,8 @@ export async function renderSettingsView(container) {
                         </div>
                         <div class="col-12 col-sm-6">
                             <label class="form-label small text-muted-journal">Timezone</label>
-                            <input type="text" id="setTimezone" class="form-control journal-input" value="${escapeHtml(s.timezone || 'UTC')}">
+                            <select id="setTimezone" class="form-select journal-input">${timezoneOptions(s.timezone || 'UTC')}</select>
+                            <div class="form-text small text-muted-journal">Decides what "today" means for your journal.</div>
                         </div>
                     </div>
                     <button type="submit" class="btn btn-sm btn-accent">Save Preferences</button>
@@ -79,18 +81,19 @@ export async function renderSettingsView(container) {
                 </form>
 
                 ${recurrences.length === 0 ? '<div class="small text-muted-journal">No recurring tasks configured.</div>' : recurrences.map(r => `
-                    <div class="d-flex justify-content-between align-items-center py-2 border-bottom-journal small">
+                    <div class="d-flex justify-content-between align-items-center py-2 border-bottom-journal small rec-row" data-id="${r.id}">
                         <div>
                             <div class="fw-medium">${escapeHtml(r.title)}</div>
-                            <div class="text-muted-journal text-capitalize">${escapeHtml(r.frequency)} · Starts ${escapeHtml(r.start_date)} · <strong>${escapeHtml(r.status)}</strong></div>
+                            <div class="text-muted-journal text-capitalize">${escapeHtml(r.frequency)}${Number(r.interval_value) > 1 ? ` (every ${r.interval_value})` : ''} · Starts ${escapeHtml(r.start_date)} · <strong>${escapeHtml(r.status)}</strong></div>
                         </div>
-                        <div class="d-flex gap-1">
+                        <div class="d-flex align-items-center gap-1">
                             ${r.status === 'active'
                                 ? `<button type="button" class="btn btn-sm btn-ghost-journal btn-rec-status" data-id="${r.id}" data-st="paused">Pause</button>`
                                 : `<button type="button" class="btn btn-sm btn-ghost-journal btn-rec-status" data-id="${r.id}" data-st="active">Resume</button>`}
                             ${r.status !== 'stopped'
                                 ? `<button type="button" class="btn btn-sm btn-ghost-journal btn-rec-status" data-id="${r.id}" data-st="stopped">Stop</button>`
                                 : ''}
+                            ${menuButtonHtml('Recurring task actions')}
                         </div>
                     </div>
                 `).join('')}
@@ -126,6 +129,7 @@ export async function renderSettingsView(container) {
                     },
                 });
                 appState.settings = res.settings;
+                setUserTimeZone(res.settings.timezone);
                 document.body.setAttribute('data-accent', res.settings.accent_color || 'sage');
                 showToast('Preferences saved');
             } catch (err) {
@@ -167,6 +171,14 @@ export async function renderSettingsView(container) {
             });
         });
 
+        container.querySelectorAll('.rec-row').forEach(rowEl => {
+            const rule = recurrences.find(r => String(r.id) === rowEl.dataset.id);
+            bindRowMenu(rowEl.querySelector('.row-menu-btn'), () => [
+                { label: 'Edit', icon: 'bi-pencil', onClick: () => openRecurrenceEditor(rule, reload) },
+                { label: 'Delete', icon: 'bi-trash3', danger: true, onClick: () => softDelete('recurrence', rule.id, rule.title, reload) },
+            ]);
+        });
+
         document.getElementById('passwordForm').addEventListener('submit', async (e) => {
             e.preventDefault();
             try {
@@ -187,4 +199,79 @@ export async function renderSettingsView(container) {
     } catch (err) {
         container.innerHTML = `<div class="alert-journal">${escapeHtml(err.message)}</div>`;
     }
+}
+
+function timezoneOptions(current) {
+    let zones = [];
+    try {
+        zones = Intl.supportedValuesOf('timeZone');
+    } catch { /* older browsers */ }
+    if (!zones.includes(current)) zones = [current, ...zones];
+    if (!zones.includes('UTC')) zones.push('UTC');
+    return zones.map(z => `<option value="${escapeHtml(z)}" ${z === current ? 'selected' : ''}>${escapeHtml(z.replace(/_/g, ' '))}</option>`).join('');
+}
+
+function openRecurrenceEditor(rule, onDone) {
+    const { modal, body } = openAppModal('Edit recurring task');
+    const sel = (a, b) => (a === b ? 'selected' : '');
+    body.innerHTML = `
+        <p class="small text-muted-journal">Changes apply to future occurrences. Ones already created keep their own history.</p>
+        <form id="recEditForm">
+            <div class="mb-2">
+                <input type="text" id="reTitle" class="form-control journal-input" value="${escapeHtml(rule.title)}" required maxlength="500">
+            </div>
+            <div class="row g-2 mb-2">
+                <div class="col-6">
+                    <label class="form-label small text-muted-journal">Repeats</label>
+                    <select id="reFreq" class="form-select journal-input">
+                        ${['daily', 'weekly', 'monthly', 'yearly'].map(f => `<option value="${f}" ${sel(rule.frequency, f)}>${f[0].toUpperCase() + f.slice(1)}</option>`).join('')}
+                    </select>
+                </div>
+                <div class="col-6">
+                    <label class="form-label small text-muted-journal">Every</label>
+                    <input type="number" id="reInterval" class="form-control journal-input" min="1" value="${Number(rule.interval_value) || 1}">
+                </div>
+            </div>
+            <div class="row g-2 mb-2">
+                <div class="col-6">
+                    <label class="form-label small text-muted-journal">Priority</label>
+                    <select id="rePrio" class="form-select journal-input">
+                        ${['high', 'medium', 'low'].map(p => `<option value="${p}" ${sel(rule.priority, p)}>${p[0].toUpperCase() + p.slice(1)}</option>`).join('')}
+                    </select>
+                </div>
+                <div class="col-6">
+                    <label class="form-label small text-muted-journal">Ends (optional)</label>
+                    <input type="date" id="reEnd" class="form-control journal-input" value="${escapeHtml(rule.end_date || '')}">
+                </div>
+            </div>
+            <div class="mb-3">
+                <textarea id="reNotes" class="form-control journal-input" rows="2" placeholder="Notes (optional)">${escapeHtml(rule.notes || '')}</textarea>
+            </div>
+            <button type="submit" class="btn btn-accent">Save changes</button>
+        </form>
+    `;
+    document.getElementById('recEditForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+            await apiRequest('tasks.php', {
+                method: 'POST',
+                body: {
+                    action: 'update_recurrence',
+                    rule_id: rule.id,
+                    title: document.getElementById('reTitle').value.trim(),
+                    frequency: document.getElementById('reFreq').value,
+                    interval_value: Number(document.getElementById('reInterval').value) || 1,
+                    priority: document.getElementById('rePrio').value,
+                    end_date: document.getElementById('reEnd').value || null,
+                    notes: document.getElementById('reNotes').value.trim(),
+                },
+            });
+            modal.hide();
+            showToast('Recurring task updated');
+            onDone();
+        } catch (err) {
+            showToast(err.message, true);
+        }
+    });
+    modal.show();
 }

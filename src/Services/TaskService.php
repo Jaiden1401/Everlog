@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Everlog\Services;
 
+use Everlog\Core\Clock;
 use Everlog\Core\Database;
 use Everlog\Core\Response;
 use Everlog\Core\Validator;
@@ -38,10 +39,10 @@ class TaskService
         $originMonth = !empty($input['origin_month']) && Validator::isValidMonth($input['origin_month']) ? $input['origin_month'] : null;
 
         if ($originType === 'daily' && $originDate === null) {
-            $originDate = $dueDate ?: gmdate('Y-m-d');
+            $originDate = $dueDate ?: Clock::today();
         }
         if ($originMonth === null) {
-            $originMonth = $originDate ? substr($originDate, 0, 7) : ($dueDate ? substr($dueDate, 0, 7) : gmdate('Y-m'));
+            $originMonth = $originDate ? substr($originDate, 0, 7) : ($dueDate ? substr($dueDate, 0, 7) : Clock::month());
         }
 
         $this->db->beginTransaction();
@@ -71,7 +72,7 @@ class TaskService
                     $this->addHistory($userId, $taskId, 'scheduled', null, $dueDate, 'monthly', 'daily', 'Scheduled via due date');
                 }
             } else {
-                $targetDate = $originDate ?: ($dueDate ?: gmdate('Y-m-d'));
+                $targetDate = $originDate ?: ($dueDate ?: Clock::today());
                 $this->insertOccurrence($userId, $taskId, 'daily', $targetDate, substr($targetDate, 0, 7));
             }
 
@@ -90,7 +91,7 @@ class TaskService
         }
 
         // Generate any due recurring tasks up to this date (if <= today + 1 day)
-        $maxGen = gmdate('Y-m-d', strtotime('+1 day'));
+        $maxGen = Clock::tomorrow();
         if ($date <= $maxGen) {
             $this->generateDueRecurringTasks($userId, $date);
         }
@@ -104,6 +105,7 @@ class TaskService
              FROM task_occurrences o
              INNER JOIN tasks t ON t.id = o.task_id
              WHERE o.user_id = :uid AND o.occurrence_date = :odate AND o.occurrence_type = "daily"
+               AND t.deleted_at IS NULL
              ORDER BY FIELD(t.priority, "high", "medium", "low"), o.sort_order ASC, o.id ASC'
         );
         $stmt->execute([':uid' => $userId, ':odate' => $date]);
@@ -128,6 +130,7 @@ class TaskService
              FROM task_occurrences o
              INNER JOIN tasks t ON t.id = o.task_id
              WHERE o.user_id = :uid AND o.occurrence_month = :omonth AND o.occurrence_type = "monthly"
+               AND t.deleted_at IS NULL
              ORDER BY FIELD(t.priority, "high", "medium", "low"), o.sort_order ASC, o.id ASC'
         );
         $stmt->execute([':uid' => $userId, ':omonth' => $month]);
@@ -143,7 +146,7 @@ class TaskService
 
         $taskId = (int)$occ['task_id'];
         $newStatus = $occ['status'] === 'completed' ? 'open' : 'completed';
-        $completedAt = $newStatus === 'completed' ? gmdate('Y-m-d H:i:s') : null;
+        $completedAt = $newStatus === 'completed' ? Clock::utcNow() : null;
 
         $this->db->beginTransaction();
         try {
@@ -268,18 +271,56 @@ class TaskService
             ? $input['priority']
             : $task['priority'];
 
-        $stmt = $this->db->prepare(
-            'UPDATE tasks SET title = :title, notes = :notes, priority = :prio WHERE id = :tid AND user_id = :uid'
-        );
-        $stmt->execute([
-            ':title' => $title,
-            ':notes' => $notes,
-            ':prio'  => $priority,
-            ':tid'   => $taskId,
-            ':uid'   => $userId,
-        ]);
+        $dueDate = $task['due_date'];
+        if (array_key_exists('due_date', $input)) {
+            $dueDate = !empty($input['due_date']) && Validator::isValidDate((string)$input['due_date'])
+                ? (string)$input['due_date']
+                : null;
+        }
 
-        $this->addHistory($userId, $taskId, 'edited', null, null, null, null, 'Task updated');
+        $this->db->beginTransaction();
+        try {
+            $stmt = $this->db->prepare(
+                'UPDATE tasks SET title = :title, notes = :notes, priority = :prio, due_date = :due
+                 WHERE id = :tid AND user_id = :uid'
+            );
+            $stmt->execute([
+                ':title' => $title,
+                ':notes' => $notes,
+                ':prio'  => $priority,
+                ':due'   => $dueDate,
+                ':tid'   => $taskId,
+                ':uid'   => $userId,
+            ]);
+
+            // A monthly-list task that gains a due date and has never been put on a day
+            // is placed on that day, exactly as if the date had been set at creation.
+            if ($task['origin_type'] === 'monthly' && $dueDate !== null && $dueDate !== $task['due_date']) {
+                $chk = $this->db->prepare(
+                    'SELECT COUNT(*) FROM task_occurrences WHERE task_id = :tid AND user_id = :uid AND occurrence_type = "daily"'
+                );
+                $chk->execute([':tid' => $taskId, ':uid' => $userId]);
+                if ((int)$chk->fetchColumn() === 0) {
+                    $this->insertOccurrence($userId, $taskId, 'daily', $dueDate, substr($dueDate, 0, 7));
+                    $this->addHistory($userId, $taskId, 'scheduled', null, $dueDate, 'monthly', 'daily', 'Scheduled via due date');
+                }
+            }
+
+            $changes = [];
+            if ($title !== $task['title']) $changes[] = 'title';
+            if ($priority !== $task['priority']) $changes[] = 'priority';
+            if ($dueDate !== $task['due_date']) $changes[] = 'due date';
+            if ($notes !== $task['notes']) $changes[] = 'notes';
+            $this->addHistory(
+                $userId, $taskId, 'edited', null, null, null, null,
+                $changes ? 'Edited ' . implode(', ', $changes) : 'Task updated'
+            );
+
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
         return $this->getTaskDetails($userId, $taskId);
     }
 
@@ -309,7 +350,7 @@ class TaskService
     public function listRecurrenceRules(int $userId): array
     {
         $stmt = $this->db->prepare(
-            'SELECT * FROM recurrence_rules WHERE user_id = :uid ORDER BY status ASC, id DESC'
+            'SELECT * FROM recurrence_rules WHERE user_id = :uid AND deleted_at IS NULL ORDER BY status ASC, id DESC'
         );
         $stmt->execute([':uid' => $userId]);
         return $stmt->fetchAll();
@@ -330,7 +371,7 @@ class TaskService
         $interval = max(1, (int)($input['interval_value'] ?? 1));
         $startDate = !empty($input['start_date']) && Validator::isValidDate($input['start_date'])
             ? $input['start_date']
-            : gmdate('Y-m-d');
+            : Clock::today();
         $endDate = !empty($input['end_date']) && Validator::isValidDate($input['end_date'])
             ? $input['end_date']
             : null;
@@ -356,11 +397,55 @@ class TaskService
         ]);
 
         $ruleId = (int)$this->db->lastInsertId();
-        $this->generateDueRecurringTasks($userId, gmdate('Y-m-d'));
+        $this->generateDueRecurringTasks($userId, Clock::today());
 
         $rStmt = $this->db->prepare('SELECT * FROM recurrence_rules WHERE id = :id AND user_id = :uid');
         $rStmt->execute([':id' => $ruleId, ':uid' => $userId]);
         return $rStmt->fetch();
+    }
+
+    /**
+     * Edits apply to occurrences generated from now on. Tasks already generated
+     * keep their own title/priority/notes, so history is never rewritten.
+     */
+    public function updateRecurrenceRule(int $userId, int $ruleId, array $input): array
+    {
+        $stmt = $this->db->prepare('SELECT * FROM recurrence_rules WHERE id = :id AND user_id = :uid AND deleted_at IS NULL LIMIT 1');
+        $stmt->execute([':id' => $ruleId, ':uid' => $userId]);
+        $rule = $stmt->fetch();
+        if (!$rule) {
+            Response::error('Recurrence rule not found.', 404);
+        }
+
+        $title = isset($input['title']) ? Validator::str($input['title'], 500) : $rule['title'];
+        if ($title === '') {
+            Response::error('Recurring task title cannot be empty.', 422);
+        }
+        $notes = array_key_exists('notes', $input) ? Validator::nullableStr($input['notes'], 5000) : $rule['notes'];
+        $priority = isset($input['priority']) && Validator::isValidEnum($input['priority'], ['high', 'medium', 'low'])
+            ? $input['priority'] : $rule['priority'];
+        $interval = isset($input['interval_value']) ? max(1, (int)$input['interval_value']) : (int)$rule['interval_value'];
+        $frequency = isset($input['frequency']) && Validator::isValidEnum($input['frequency'], ['daily', 'weekly', 'monthly', 'yearly', 'custom'])
+            ? $input['frequency'] : $rule['frequency'];
+        $endDate = $rule['end_date'];
+        if (array_key_exists('end_date', $input)) {
+            $endDate = !empty($input['end_date']) && Validator::isValidDate((string)$input['end_date']) ? (string)$input['end_date'] : null;
+        }
+
+        $upd = $this->db->prepare(
+            'UPDATE recurrence_rules SET title = :title, notes = :notes, priority = :prio,
+                    interval_value = :ival, frequency = :freq, end_date = :edate
+             WHERE id = :id AND user_id = :uid'
+        );
+        $upd->execute([
+            ':title' => $title, ':notes' => $notes, ':prio' => $priority,
+            ':ival' => $interval, ':freq' => $frequency, ':edate' => $endDate,
+            ':id' => $ruleId, ':uid' => $userId,
+        ]);
+
+        $get = $this->db->prepare('SELECT * FROM recurrence_rules WHERE id = :id AND user_id = :uid');
+        $get->execute([':id' => $ruleId, ':uid' => $userId]);
+        return $get->fetch();
     }
 
     public function updateRecurrenceStatus(int $userId, int $ruleId, string $status): void
@@ -368,9 +453,12 @@ class TaskService
         if (!Validator::isValidEnum($status, ['active', 'paused', 'stopped'])) {
             Response::error('Invalid recurrence status.', 422);
         }
-        $stmt = $this->db->prepare('UPDATE recurrence_rules SET status = :st WHERE id = :id AND user_id = :uid');
+        $stmt = $this->db->prepare('UPDATE recurrence_rules SET status = :st WHERE id = :id AND user_id = :uid AND deleted_at IS NULL');
         $stmt->execute([':st' => $status, ':id' => $ruleId, ':uid' => $userId]);
-        if ($stmt->rowCount() === 0) {
+        // rowCount() is 0 when the status did not change, so check existence separately.
+        $chk = $this->db->prepare('SELECT id FROM recurrence_rules WHERE id = :id AND user_id = :uid AND deleted_at IS NULL');
+        $chk->execute([':id' => $ruleId, ':uid' => $userId]);
+        if (!$chk->fetch()) {
             Response::error('Recurrence rule not found.', 404);
         }
     }
@@ -378,7 +466,7 @@ class TaskService
     public function generateDueRecurringTasks(int $userId, string $upToDate): void
     {
         $stmt = $this->db->prepare(
-            'SELECT * FROM recurrence_rules WHERE user_id = :uid AND status = "active" AND start_date <= :upTo'
+            'SELECT * FROM recurrence_rules WHERE user_id = :uid AND status = "active" AND deleted_at IS NULL AND start_date <= :upTo'
         );
         $stmt->execute([':uid' => $userId, ':upTo' => $upToDate]);
         $rules = $stmt->fetchAll();
@@ -504,7 +592,8 @@ class TaskService
 
     private function getOwnedOccurrence(int $userId, int $occurrenceId): array
     {
-        $stmt = $this->db->prepare('SELECT * FROM task_occurrences WHERE id = :id AND user_id = :uid LIMIT 1');
+        $stmt = $this->db->prepare('SELECT o.* FROM task_occurrences o INNER JOIN tasks t ON t.id = o.task_id
+             WHERE o.id = :id AND o.user_id = :uid AND t.deleted_at IS NULL LIMIT 1');
         $stmt->execute([':id' => $occurrenceId, ':uid' => $userId]);
         $row = $stmt->fetch();
         if (!$row) {
@@ -515,7 +604,7 @@ class TaskService
 
     private function getOwnedTask(int $userId, int $taskId): array
     {
-        $stmt = $this->db->prepare('SELECT * FROM tasks WHERE id = :id AND user_id = :uid LIMIT 1');
+        $stmt = $this->db->prepare('SELECT * FROM tasks WHERE id = :id AND user_id = :uid AND deleted_at IS NULL LIMIT 1');
         $stmt->execute([':id' => $taskId, ':uid' => $userId]);
         $row = $stmt->fetch();
         if (!$row) {

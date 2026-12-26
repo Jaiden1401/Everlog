@@ -27,6 +27,7 @@
     });
 
     use Everlog\Core\Auth;
+    use Everlog\Core\Clock;
     use Everlog\Core\Database as CoreDatabase;
     use Everlog\Core\Logger;
     use Everlog\Core\Response;
@@ -37,6 +38,7 @@
     use Everlog\Services\SettingsService;
     use Everlog\Services\TaskService;
     use Everlog\Services\ThoughtService;
+    use Everlog\Services\TrashService;
 
     class Everlog {
         private $conn;
@@ -335,7 +337,18 @@
 
         // --- SHARED ENDPOINT HELPERS ---
         public function requireUserId() {
-            return Auth::requireUserId();
+            $userId = Auth::requireUserId();
+            // "Today" and "this month" are always evaluated in the user's own timezone.
+            try {
+                $stmt = $this->conn->prepare("SELECT timezone FROM users WHERE id = :id LIMIT 1");
+                $stmt->bindValue(":id", $userId, \PDO::PARAM_INT);
+                $stmt->execute();
+                $tz = $stmt->fetchColumn();
+                Clock::setTimezone($tz ?: 'UTC');
+            } catch (\Throwable $e) {
+                Clock::setTimezone('UTC');
+            }
+            return $userId;
         }
 
         public function verifyCsrf() {
@@ -386,11 +399,15 @@
             return new ThoughtService();
         }
 
+        public function trash() {
+            return new TrashService();
+        }
+
         public function getUpcomingEvents($userId, $date, $month) {
             $stmt = $this->conn->prepare(
                 'SELECT id, entry_date, entry_month, title, scope
                  FROM journal_entries
-                 WHERE user_id = :uid AND entry_type = "event" AND (entry_date >= :today OR (entry_date IS NULL AND entry_month >= :mo))
+                 WHERE user_id = :uid AND deleted_at IS NULL AND entry_type = "event" AND (entry_date >= :today OR (entry_date IS NULL AND entry_month >= :mo))
                  ORDER BY COALESCE(entry_date, CONCAT(entry_month, "-01")) ASC
                  LIMIT 6'
             );

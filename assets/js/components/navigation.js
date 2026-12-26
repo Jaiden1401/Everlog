@@ -1,4 +1,5 @@
 import { appState } from '../state.js';
+import { todayStr } from '../utils.js';
 
 let navigateCallback = null;
 
@@ -33,8 +34,7 @@ export function initNavigation(onNavigate) {
     });
 
     document.getElementById('jumpTodayBtn').addEventListener('click', () => {
-        const d = new Date();
-        const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const today = todayStr();
         appState.currentDate = today;
         appState.currentMonth = today.slice(0, 7);
         if (navigateCallback) navigateCallback('daily');
