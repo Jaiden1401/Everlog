@@ -1550,3 +1550,19 @@ button.dash-thought { white-space: normal; }
 .goal-update-head .progress-journal { width: 100%; height: 8px; }
 .tabs-row .quick-type-pill { white-space: nowrap; padding-left: 0.5rem; padding-right: 0.5rem; }
 .goal-update-head .progress-journal { background: var(--border-subtle); }
+
+/* ---- Habit kind: info button and guide ---- */
+.kind-info-btn { border: 0; background: transparent; color: var(--text-muted); font-size: 1.1rem; width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
+.kind-info-btn:hover, .kind-info-btn.active { color: var(--accent); background: var(--accent-soft); }
+.kind-guide { border: 1px solid var(--border-subtle); background: var(--bg-base); border-radius: 12px; padding: 0.6rem; margin-bottom: 0.9rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.kind-guide-title { font-size: 0.78rem; color: var(--text-muted); padding: 0 0.2rem; }
+.kind-card { display: flex; gap: 0.7rem; text-align: left; width: 100%; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 0.65rem 0.7rem; color: var(--text-primary); }
+.kind-card:hover { border-color: var(--border-strong); }
+.kind-card.active { border-color: var(--accent); background: var(--accent-soft); }
+.kind-card-ico { color: var(--accent); font-size: 1.25rem; line-height: 1.2; }
+.kind-card-body { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.kind-card-name { font-weight: 600; font-size: 0.9rem; }
+.kind-card-text { font-size: 0.8rem; color: var(--text-secondary); }
+.kind-card-ex { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.2rem; }
+.kind-card-ex em { font-style: normal; font-size: 0.72rem; color: var(--text-muted); border: 1px solid var(--border-subtle); border-radius: 999px; padding: 0 0.5rem; }
+.kind-guide-foot { font-size: 0.76rem; color: var(--text-muted); padding: 0.2rem 0.2rem 0; }

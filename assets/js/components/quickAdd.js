@@ -1,3 +1,4 @@
+import { kindOptionsHtml, kindInfoButtonHtml, kindGuideHtml, wireHabitKind } from './habitKind.js';
 import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
 import { showToast, todayStr, currentMonthStr, escapeHtml } from '../utils.js';
@@ -284,15 +285,31 @@ function renderQuickAddFields() {
                 <summary class="small text-muted-journal"><i class="bi bi-emoji-smile me-1"></i>Icon &amp; colour (optional)</summary>
                 <div id="qaHabitIcon" class="pt-2"></div>
             </details>
+            <div class="mb-2">
+                <div class="d-flex align-items-center justify-content-between">
+                    <label class="form-label small text-muted-journal mb-1" for="qaHabitType">What kind of habit is it?</label>
+                    ${kindInfoButtonHtml()}
+                </div>
+                <select id="qaHabitType" class="form-select journal-input">${kindOptionsHtml('binary')}</select>
+                <div class="form-text small text-muted-journal" data-kf-hint></div>
+            </div>
+            ${kindGuideHtml()}
             <div class="row g-2 mb-3">
-                <div class="col-6">
-                    <label class="form-label small text-muted-journal">Kind</label>
-                    <select id="qaHabitType" class="form-select journal-input">
-                        <option value="binary">Done / not done</option>
-                        <option value="frequency">Times per period</option>
-                        <option value="quantity">Quantity (e.g. 20 min)</option>
-                        <option value="reduce">Reduce / avoid</option>
+                <div class="col-6" data-kf="period">
+                    <label class="form-label small text-muted-journal">Per</label>
+                    <select id="qaHabitPeriod" class="form-select journal-input">
+                        <option value="weekly">Week</option>
+                        <option value="monthly">Month</option>
+                        <option value="daily">Day</option>
                     </select>
+                </div>
+                <div class="col-6" data-kf="target">
+                    <label class="form-label small text-muted-journal">Goal each day</label>
+                    <input type="number" id="qaHabitTarget" class="form-control journal-input" value="1" min="0.5" step="0.5">
+                </div>
+                <div class="col-6" data-kf="unit">
+                    <label class="form-label small text-muted-journal">Unit</label>
+                    <input type="text" id="qaHabitUnit" class="form-control journal-input" placeholder="min, L, pages…" maxlength="50">
                 </div>
                 <div class="col-6">
                     <label class="form-label small text-muted-journal">Applies</label>
@@ -302,18 +319,9 @@ function renderQuickAddFields() {
                     </select>
                 </div>
             </div>
-            <div class="row g-2">
-                <div class="col-6">
-                    <label class="form-label small text-muted-journal">Target</label>
-                    <input type="number" id="qaHabitTarget" class="form-control journal-input" value="1" min="0.5" step="0.5">
-                </div>
-                <div class="col-6">
-                    <label class="form-label small text-muted-journal">Unit (optional)</label>
-                    <input type="text" id="qaHabitUnit" class="form-control journal-input" placeholder="min, L, times…">
-                </div>
-            </div>
         `;
         habitPicker = mountIconPicker(container.querySelector('#qaHabitIcon'), {});
+        wireHabitKind(container, container.querySelector('#qaHabitType'), container.querySelector('#qaHabitPeriod'));
         container.querySelector('#qaHabitName').addEventListener('input', (ev) => habitPicker.setName(ev.target.value.trim()));
     }
 }
@@ -446,6 +454,7 @@ async function handleQuickAddSubmit(e) {
                     ...habitPicker.get(),
                     scope,
                     specific_month: scope === 'month_specific' ? month : null,
+                    frequency_period: document.getElementById('qaHabitPeriod').value,
                     target_value: Number(document.getElementById('qaHabitTarget').value || 1),
                     target_unit: document.getElementById('qaHabitUnit').value.trim(),
                     start_date: todayStr(),

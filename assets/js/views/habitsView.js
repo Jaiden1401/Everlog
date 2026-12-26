@@ -1,3 +1,4 @@
+import { KINDS, kindOptionsHtml, kindInfoButtonHtml, kindGuideHtml, wireHabitKind } from '../components/habitKind.js';
 import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
 import { softDelete } from '../components/actions.js';
@@ -7,7 +8,7 @@ import { habitIconHtml, habitColor, mountIconPicker } from '../components/habitI
 import { addMonths, currentMonthStr, escapeHtml, formatMonthTitle, emptyHtml, showToast, todayStr, startLoading } from '../utils.js';
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const KIND_LABEL = { binary: 'Done / not done', frequency: 'Times per period', quantity: 'Quantity', reduce: 'Reduce / avoid' };
+const KIND_LABEL = Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, v.label]));
 
 export async function renderHabitsView(container) {
     const month = appState.currentMonth || currentMonthStr();
@@ -195,9 +196,9 @@ function openLogHabitModal(habit, date, onDone, defaultStatus = 'completed') {
                     ${habit.habit_type === 'reduce' ? `<option value="relapse" ${statusVal === 'relapse' ? 'selected' : ''}>Relapse</option>` : ''}
                 </select>
             </div>
-            ${habit.habit_type === 'quantity' || habit.habit_type === 'frequency' ? `
+            ${habit.habit_type === 'quantity' ? `
                 <div class="mb-2">
-                    <label class="form-label small text-muted-journal">Measured Value (${escapeHtml(habit.target_unit || 'units')})</label>
+                    <label class="form-label small text-muted-journal">How much? (${escapeHtml(habit.target_unit || 'units')}, goal ${Number(habit.target_value)})</label>
                     <input type="number" step="0.1" id="lhValue" class="form-control journal-input" value="${existing?.measured_value ?? habit.target_value}">
                 </div>
             ` : ''}
@@ -223,6 +224,16 @@ function openLogHabitModal(habit, date, onDone, defaultStatus = 'completed') {
             } catch (err) {
                 showToast(err.message, true);
             }
+        });
+    }
+
+    // Amount habits: the status follows how much you did against the goal.
+    const lhValue = document.getElementById('lhValue');
+    if (lhValue) {
+        lhValue.addEventListener('input', () => {
+            const v = Number(lhValue.value);
+            const st = document.getElementById('lhStatus');
+            st.value = v >= Number(habit.target_value) ? 'completed' : (v > 0 ? 'partial' : 'missed');
         });
     }
 
@@ -270,17 +281,17 @@ function openEditHabitModal(habit, onDone) {
                 <label class="form-label small text-muted-journal">Description</label>
                 <textarea id="ehDesc" class="form-control journal-input" rows="2">${escapeHtml(habit.description || '')}</textarea>
             </div>
-            <div class="row g-2 mb-2">
-                <div class="col-6">
-                    <label class="form-label small text-muted-journal">Kind</label>
-                    <select id="ehType" class="form-select journal-input">
-                        <option value="binary" ${sel(habit.habit_type, 'binary')}>Done / not done</option>
-                        <option value="frequency" ${sel(habit.habit_type, 'frequency')}>Times per period</option>
-                        <option value="quantity" ${sel(habit.habit_type, 'quantity')}>Quantity</option>
-                        <option value="reduce" ${sel(habit.habit_type, 'reduce')}>Reduce / avoid</option>
-                    </select>
+            <div class="mb-2">
+                <div class="d-flex align-items-center justify-content-between">
+                    <label class="form-label small text-muted-journal mb-1" for="ehType">What kind of habit is it?</label>
+                    ${kindInfoButtonHtml()}
                 </div>
-                <div class="col-6">
+                <select id="ehType" class="form-select journal-input">${kindOptionsHtml(habit.habit_type)}</select>
+                <div class="form-text small text-muted-journal" data-kf-hint></div>
+            </div>
+            ${kindGuideHtml()}
+            <div class="row g-2 mb-2">
+                <div class="col-6" data-kf="period">
                     <label class="form-label small text-muted-journal">Per</label>
                     <select id="ehPeriod" class="form-select journal-input">
                         <option value="daily" ${sel(habit.frequency_period, 'daily')}>Day</option>
@@ -288,15 +299,13 @@ function openEditHabitModal(habit, onDone) {
                         <option value="monthly" ${sel(habit.frequency_period, 'monthly')}>Month</option>
                     </select>
                 </div>
-            </div>
-            <div class="row g-2 mb-2">
-                <div class="col-6">
-                    <label class="form-label small text-muted-journal">Target</label>
+                <div class="col-6" data-kf="target">
+                    <label class="form-label small text-muted-journal">Goal each day</label>
                     <input type="number" id="ehTarget" class="form-control journal-input" min="0.5" step="0.5" value="${Number(habit.target_value)}">
                 </div>
-                <div class="col-6">
+                <div class="col-6" data-kf="unit">
                     <label class="form-label small text-muted-journal">Unit</label>
-                    <input type="text" id="ehUnit" class="form-control journal-input" value="${escapeHtml(habit.target_unit || '')}" maxlength="50">
+                    <input type="text" id="ehUnit" class="form-control journal-input" value="${escapeHtml(habit.target_unit || '')}" maxlength="50" placeholder="min, L, pages…">
                 </div>
             </div>
             <div class="row g-2 mb-2">
@@ -338,6 +347,7 @@ function openEditHabitModal(habit, onDone) {
     `;
 
     const picker = mountIconPicker(document.getElementById('ehIcon'), { icon: habit.icon, color: habit.color, name: habit.name });
+    wireHabitKind(document.getElementById('appModalBody'), document.getElementById('ehType'), document.getElementById('ehPeriod'), { keepPeriod: true });
     document.getElementById('ehName').addEventListener('input', (ev) => picker.setName(ev.target.value.trim()));
     const scopeSel = document.getElementById('ehScope');
     const monthWrap = document.getElementById('ehMonthWrap');
