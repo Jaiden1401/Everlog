@@ -31,7 +31,7 @@ const VIEW_TITLES = {
     goals: 'Goals',
     habits: 'Habits',
     thoughts: 'Quick Thoughts',
-    open: 'Open tasks',
+    open: 'Still open',
     inbox: 'Inbox',
     progress: 'Progress',
     archive: 'Journal Archive',

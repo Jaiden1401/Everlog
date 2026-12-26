@@ -33,6 +33,43 @@ export function trendHtml(trend) {
         </div>`).join('')}</div>`;
 }
 
+/** One goal card (shared by the Goals page and the Open page). */
+export function goalCard(g, reload, completedMode = false) {
+        const card = document.createElement('div');
+        card.className = 'journal-card';
+        card.style.cursor = 'pointer';
+        card.innerHTML = `
+            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                <div class="min-w-0">
+                    <div class="fw-semibold">${escapeHtml(g.title)}</div>
+                    ${g.description ? `<div class="small text-muted-journal">${escapeHtml(g.description)}</div>` : ''}
+                </div>
+                <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                    <span class="tag-pill text-capitalize">${escapeHtml(g.status.replace('_', ' '))}</span>
+                    ${menuButtonHtml('Goal actions')}
+                </div>
+            </div>
+            ${(g.habit_progress || (g.months && g.months.length)) ? `<div class="d-flex flex-wrap gap-1 mb-2">
+                ${g.habit_progress ? `<span class="tag-pill"><i class="bi bi-arrow-repeat me-1"></i>${escapeHtml(g.habit_progress.habit.name)}</span>` : ''}
+                ${monthsTagsHtml(g.months)}
+            </div>` : ''}
+            <div class="d-flex justify-content-between small text-muted-journal mb-1">
+                <span>${completedMode
+                    ? `Completed ${escapeHtml((g.completed_at || '').slice(0, 10))} · ${g.goal_type === 'long_term' ? 'Long-term' : (g.goal_type === 'annual' ? 'Annual ' + (g.target_year || '') : 'Monthly ' + (g.target_month || ''))}`
+                    : (g.target_month || g.target_year || g.target_timeframe || 'Ongoing')}${g.habit_progress ? ` · ${g.habit_progress.done} of ${g.habit_progress.eligible} ${g.habit_progress.unit}` : ''}</span>
+                <span>${g.progress_pct}%</span>
+            </div>
+            <div class="progress-journal"><div class="progress-journal-bar" style="width:${g.progress_pct}%"></div></div>
+        `;
+        card.addEventListener('click', () => openGoalDetailModal(g.id, reload));
+        bindRowMenu(card.querySelector('.row-menu-btn'), () => [
+            { label: 'Open & update progress', icon: 'bi-graph-up', onClick: () => openGoalDetailModal(g.id, reload) },
+            { label: 'Edit details', icon: 'bi-pencil', onClick: () => openGoalDetailModal(g.id, reload, true) },
+            { label: 'Delete', icon: 'bi-trash3', danger: true, onClick: () => softDelete('goal', g.id, g.title, reload) },
+        ]);
+    return card;
+}
+
 export async function renderGoalsView(container) {
     const year = appState.currentYear || new Date().getFullYear();
     startLoading(container, 'Loading goals...');
@@ -128,39 +165,7 @@ export async function renderGoalsView(container) {
                         listEl.appendChild(h);
                     }
                 }
-                const card = document.createElement('div');
-                card.className = 'journal-card';
-                card.style.cursor = 'pointer';
-                card.innerHTML = `
-                    <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-                        <div class="min-w-0">
-                            <div class="fw-semibold">${escapeHtml(g.title)}</div>
-                            ${g.description ? `<div class="small text-muted-journal">${escapeHtml(g.description)}</div>` : ''}
-                        </div>
-                        <div class="d-flex align-items-center gap-1 flex-shrink-0">
-                            <span class="tag-pill text-capitalize">${escapeHtml(g.status.replace('_', ' '))}</span>
-                            ${menuButtonHtml('Goal actions')}
-                        </div>
-                    </div>
-                    ${(g.habit_progress || (g.months && g.months.length)) ? `<div class="d-flex flex-wrap gap-1 mb-2">
-                        ${g.habit_progress ? `<span class="tag-pill"><i class="bi bi-arrow-repeat me-1"></i>${escapeHtml(g.habit_progress.habit.name)}</span>` : ''}
-                        ${monthsTagsHtml(g.months)}
-                    </div>` : ''}
-                    <div class="d-flex justify-content-between small text-muted-journal mb-1">
-                        <span>${activeGoalTab === 'completed'
-                            ? `Completed ${escapeHtml((g.completed_at || '').slice(0, 10))} · ${g.goal_type === 'long_term' ? 'Long-term' : (g.goal_type === 'annual' ? 'Annual ' + (g.target_year || '') : 'Monthly ' + (g.target_month || ''))}`
-                            : (g.target_month || g.target_year || g.target_timeframe || 'Ongoing')}${g.habit_progress ? ` · ${g.habit_progress.done} of ${g.habit_progress.eligible} ${g.habit_progress.unit}` : ''}</span>
-                        <span>${g.progress_pct}%</span>
-                    </div>
-                    <div class="progress-journal"><div class="progress-journal-bar" style="width:${g.progress_pct}%"></div></div>
-                `;
-                card.addEventListener('click', () => openGoalDetailModal(g.id, reload));
-                bindRowMenu(card.querySelector('.row-menu-btn'), () => [
-                    { label: 'Open & update progress', icon: 'bi-graph-up', onClick: () => openGoalDetailModal(g.id, reload) },
-                    { label: 'Edit details', icon: 'bi-pencil', onClick: () => openGoalDetailModal(g.id, reload, true) },
-                    { label: 'Delete', icon: 'bi-trash3', danger: true, onClick: () => softDelete('goal', g.id, g.title, reload) },
-                ]);
-                listEl.appendChild(card);
+                listEl.appendChild(goalCard(g, reload, activeGoalTab === 'completed'));
             });
         }
     } catch (err) {
