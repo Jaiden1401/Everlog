@@ -96,8 +96,19 @@ export function closeRowMenu() {
         openMenuEl = null;
         document.removeEventListener('pointerdown', onOutsidePointer, true);
         document.removeEventListener('keydown', onMenuKey, true);
-        window.removeEventListener('scroll', closeRowMenu, true);
+        window.removeEventListener('scroll', onMenuScroll, true);
+        document.getElementById('rowMenuBackdrop')?.remove();
     }
+}
+
+// Mobile browsers fire stray scroll events (address bar, momentum), so only a real
+// scroll away from where the menu opened closes it.
+let menuOpenedAt = 0, menuScrollY = 0;
+function onMenuScroll(e) {
+    if (e.target && openMenuEl && openMenuEl.contains(e.target)) return;
+    if (Date.now() - menuOpenedAt < 400) return;
+    if (Math.abs(window.scrollY - menuScrollY) < 24) return;
+    closeRowMenu();
 }
 
 function onOutsidePointer(e) {
@@ -132,22 +143,34 @@ export function showRowMenu(anchor, items) {
     document.body.appendChild(menu);
     openMenuEl = menu;
 
-    const rect = anchor.getBoundingClientRect();
-    const mw = menu.offsetWidth;
-    const mh = menu.offsetHeight;
-    let left = Math.min(window.innerWidth - mw - 8, Math.max(8, rect.right - mw));
-    let top = rect.bottom + 4;
-    if (top + mh > window.innerHeight - 8) {
-        top = Math.max(8, rect.top - mh - 4);
+    menuOpenedAt = Date.now();
+    menuScrollY = window.scrollY;
+    if (window.matchMedia && window.matchMedia('(max-width: 575.98px)').matches) {
+        // Small screens: a bottom sheet with a dimmed backdrop (big, thumb-friendly targets).
+        menu.classList.add('is-sheet');
+        const bd = document.createElement('div');
+        bd.id = 'rowMenuBackdrop';
+        bd.className = 'row-menu-backdrop';
+        bd.addEventListener('click', closeRowMenu);
+        document.body.insertBefore(bd, menu);
+    } else {
+        const rect = anchor.getBoundingClientRect();
+        const mw = menu.offsetWidth;
+        const mh = menu.offsetHeight;
+        let left = Math.min(window.innerWidth - mw - 8, Math.max(8, rect.right - mw));
+        let top = rect.bottom + 4;
+        if (top + mh > window.innerHeight - 8) {
+            top = Math.max(8, rect.top - mh - 4);
+        }
+        menu.style.left = `${left}px`;
+        menu.style.top = `${top}px`;
     }
-    menu.style.left = `${left}px`;
-    menu.style.top = `${top}px`;
     requestAnimationFrame(() => menu.classList.add('show'));
 
     setTimeout(() => {
         document.addEventListener('pointerdown', onOutsidePointer, true);
         document.addEventListener('keydown', onMenuKey, true);
-        window.addEventListener('scroll', closeRowMenu, true);
+        window.addEventListener('scroll', onMenuScroll, true);
     }, 0);
 }
 
