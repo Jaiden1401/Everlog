@@ -13,6 +13,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 
 include_once __DIR__ . '/../class/everlog.php';
 
+use Everlog\Core\Validator;
+
 $dbError = null;
 $db = Everlog::connect($dbError);
 if (!$db) {
