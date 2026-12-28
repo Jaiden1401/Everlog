@@ -29,10 +29,12 @@ class ReviewService
         $today = Clock::today();
         $dt = new \DateTimeImmutable($today);
 
-        // Weekly: Sunday, or the Monday after it.
-        $sinceSunday = ((int)$dt->format('N')) % 7;
-        $weekKey = $dt->modify('-' . $sinceSunday . ' days')->format('Y-m-d');
-        $weeklyDue = $sinceSunday <= 1;
+        // Weekly: the last day of the week (the day before the week starts), or the day after it.
+        $weekStart = $this->weekStart($userId);
+        $endDow = ($weekStart + 6) % 7;                       // 0 = Sunday ... 6 = Saturday
+        $sinceEnd = (((int)$dt->format('w')) - $endDow + 7) % 7;
+        $weekKey = $dt->modify('-' . $sinceEnd . ' days')->format('Y-m-d');
+        $weeklyDue = $sinceEnd <= 1;
 
         // Monthly: the last day of the month, or the first three days of the next.
         $day = (int)$dt->format('j');
@@ -55,6 +57,24 @@ class ReviewService
         ];
     }
 
+    /** The day the user's week starts on: 0 = Sunday ... 6 = Saturday. */
+    private function weekStart(int $userId): int
+    {
+        $stmt = $this->db->prepare('SELECT week_start_day FROM user_settings WHERE user_id = :u');
+        $stmt->execute([':u' => $userId]);
+        $v = $stmt->fetchColumn();
+        return ($v === false || $v === null) ? 1 : max(0, min(6, (int)$v));
+    }
+
+    /** The last day of the week that contains (or follows) $date, given the week's first day. */
+    private function weekEndOnOrAfter(string $date, int $weekStart): string
+    {
+        $dt = new \DateTimeImmutable($date);
+        $endDow = ($weekStart + 6) % 7;
+        $ahead = ($endDow - (int)$dt->format('w') + 7) % 7;
+        return $dt->modify('+' . $ahead . ' days')->format('Y-m-d');
+    }
+
     private function handledKeys(int $userId, array $keys): array
     {
         $in = implode(',', array_fill(0, count($keys), '?'));
@@ -75,6 +95,8 @@ class ReviewService
             if (!Validator::isValidDate($key)) {
                 Response::error('Invalid week.', 422);
             }
+            // Weeks follow the day the user chose in Settings; the key is always the week's last day.
+            $key = $this->weekEndOnOrAfter($key, $this->weekStart($userId));
             $to = min($key, $today);
             $from = (new \DateTimeImmutable($key))->modify('-6 days')->format('Y-m-d');
         } elseif ($kind === 'monthly') {
@@ -193,14 +215,10 @@ class ReviewService
         if ($kind === 'weekly' ? !Validator::isValidDate($key) : !Validator::isValidMonth($key)) {
             Response::error('Invalid period.', 422);
         }
-        $keys = [$key];
         if ($kind === 'weekly') {
-            $n = (int)(new \DateTimeImmutable($key))->format('N');
-            $sunday = (new \DateTimeImmutable($key))->modify('+' . ((7 - $n) % 7) . ' days')->format('Y-m-d');
-            if ($sunday !== $key) {
-                $keys[] = $sunday;
-            }
+            $key = $this->weekEndOnOrAfter($key, $this->weekStart($userId));
         }
+        $keys = [$key];
         $stmt = $this->db->prepare(
             'INSERT INTO review_log (user_id, kind, period_key, status, note) VALUES (:u, :k, :p, :s, :n)
              ON DUPLICATE KEY UPDATE status = VALUES(status), note = VALUES(note)'

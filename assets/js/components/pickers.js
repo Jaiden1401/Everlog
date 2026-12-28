@@ -264,7 +264,7 @@ function enhanceDate(inp) {
                     }).join('')}</div>
                     <div class="cal-foot"><button type="button" class="cal-link" data-today>This month</button>${inp.required ? '' : '<button type="button" class="cal-link" data-clear>Clear</button>'}</div>`;
             } else {
-                const ws = Number(appState.settings.week_start_day) === 0 ? 0 : 1;
+                const ws = ((Number(appState.settings.week_start_day) || 0) % 7 + 7) % 7;
                 const first = new Date(vy, vm - 1, 1).getDay();
                 const lead = (first - ws + 7) % 7;
                 const days = new Date(vy, vm, 0).getDate();

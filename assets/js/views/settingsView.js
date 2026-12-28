@@ -57,6 +57,14 @@ export async function renderSettingsView(container) {
                             </select>
                         </div>
                         <div class="col-12 col-sm-6">
+                            <label class="form-label small text-muted-journal">Week starts on</label>
+                            <select id="setWeekStart" class="form-select journal-input">
+                                ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((d, i) =>
+                                    `<option value="${i}" ${Number(s.week_start_day ?? 1) === i ? 'selected' : ''}>${d}</option>`).join('')}
+                            </select>
+                            <div class="form-text small text-muted-journal">Used by calendars and by your weekly review.</div>
+                        </div>
+                        <div class="col-12 col-sm-6">
                             <label class="form-label small text-muted-journal">Timezone</label>
                             <select id="setTimezone" class="form-select journal-input">${timezoneOptions(s.timezone || 'UTC')}</select>
                             <div class="form-text small text-muted-journal">Decides what "today" means for your journal.</div>
@@ -145,6 +153,7 @@ export async function renderSettingsView(container) {
                         display_name: document.getElementById('setDisplayName').value.trim(),
                         accent_color: document.getElementById('setAccent').value,
                         default_view: document.getElementById('setDefaultView').value,
+                        week_start_day: Number(document.getElementById('setWeekStart').value),
                         timezone: document.getElementById('setTimezone').value.trim(),
                     },
                 });

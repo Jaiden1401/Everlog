@@ -52,7 +52,7 @@ class SettingsService
         }
 
         $weekStart = isset($input['week_start_day']) ? (int)$input['week_start_day'] : 1;
-        if (!in_array($weekStart, [0, 1], true)) {
+        if ($weekStart < 0 || $weekStart > 6) {
             $weekStart = 1;
         }
 

@@ -34,7 +34,7 @@ export async function renderReviewView(container, navigate) {
 
         const periodLabel = kind === 'monthly'
             ? formatMonthTitle(r.key)
-            : `${shortDay(r.from)} – ${shortDay(r.to)}`;
+            : `${shortDay(r.from)} – ${shortDay(r.key)}`;
         const canNext = kind === 'monthly' ? r.key < today.slice(0, 7) : r.key < today;
         const moodAvg = r.moods.length ? r.moods.reduce((n, m) => n + m.mood, 0) / r.moods.length : null;
         const faceFor = (v) => (MOODS.find(m => m.v === Math.round(v)) || {}).face || '';
@@ -133,8 +133,8 @@ export async function renderReviewView(container, navigate) {
         document.getElementById('rvFinish').addEventListener('click', async () => {
             try {
                 await apiRequest('review.php', { method: 'POST', body: { action: 'finish', kind, key: r.key, status: 'done', note: document.getElementById('rvNote').value.trim() } });
-                showToast('Review saved. Fresh start.');
-                navigate('dashboard');
+                showToast('Review saved');
+                reload();
             } catch (err) {
                 showToast(err.message, true);
             }

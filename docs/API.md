@@ -84,3 +84,4 @@ All mutating (`POST`/`PUT`) requests require a valid session cookie and `X-CSRF-
 - Mood: `daily.php` returns `mood` (`{mood 1-5, note}`); `POST {action:'set_mood', date, mood|null, note}`. `progress.php?action=year&year=` returns `events`, `headlines` and `moods` for the whole year; `progress.php?action=reflections` returns every month with a written reflection.
 - `habits.php?action=year_logs&habit_id=&year=` returns `{days: {date: status}}` for the year grid.
 - `tasks.php` action `unschedule` (`occurrence_id`) takes a monthly-list task off a day; `goals.php` progress follows milestones when a goal has some (no habit).
+- `settings.php`: `week_start_day` is now 0 (Sunday) to 6 (Saturday). Weekly reviews use fixed weeks that follow it; a review is keyed by the last day of its week, so the same week always finds its saved note.
