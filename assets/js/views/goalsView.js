@@ -2,7 +2,7 @@ import { apiRequest } from '../api.js';
 import { appState } from '../state.js';
 import { bindRowMenu, menuButtonHtml, softDelete } from '../components/actions.js';
 import { openQuickAdd } from '../components/quickAdd.js';
-import { escapeHtml, loadingHtml, emptyHtml, showToast, startLoading } from '../utils.js';
+import { formatShortDate, escapeHtml, loadingHtml, emptyHtml, showToast, startLoading } from '../utils.js';
 
 let activeGoalTab = 'annual';
 let goalMonth = null;
@@ -56,7 +56,7 @@ export function goalCard(g, reload, completedMode = false) {
             <div class="d-flex justify-content-between small text-muted-journal mb-1">
                 <span>${completedMode
                     ? `Completed ${escapeHtml((g.completed_at || '').slice(0, 10))} · ${g.goal_type === 'long_term' ? 'Long-term' : (g.goal_type === 'annual' ? 'Annual ' + (g.target_year || '') : 'Monthly ' + (g.target_month || ''))}`
-                    : (g.target_month || g.target_year || g.target_timeframe || 'Ongoing')}${g.habit_progress ? ` · ${g.habit_progress.done} of ${g.habit_progress.eligible} ${g.habit_progress.unit}` : ''}</span>
+                    : (g.target_month || g.target_year || g.target_timeframe || 'Ongoing')}${g.habit_progress ? ` · ${g.habit_progress.upcoming ? 'starts ' + escapeHtml(formatShortDate(g.habit_progress.from)) : `${g.habit_progress.done} of ${g.habit_progress.eligible} ${g.habit_progress.unit}`}` : ''}</span>
                 <span>${g.progress_pct}%</span>
             </div>
             <div class="progress-journal"><div class="progress-journal-bar" style="width:${g.progress_pct}%"></div></div>
@@ -227,7 +227,9 @@ export async function openGoalDetailModal(goalId, onDone, openEdit = false) {
                         <span class="small fw-semibold"><i class="bi bi-arrow-repeat me-1"></i>${escapeHtml(g.habit_progress.habit.name)}</span>
                         <span class="fw-semibold">${g.habit_progress.pct}%</span>
                     </div>
-                    <div class="small text-muted-journal mb-2">${g.habit_progress.done} of ${g.habit_progress.eligible} ${g.habit_progress.unit} · ${escapeHtml(g.habit_progress.from)} → ${escapeHtml(g.habit_progress.to)}</div>
+                    <div class="small text-muted-journal mb-2">${g.habit_progress.upcoming
+                        ? `Starts ${escapeHtml(formatShortDate(g.habit_progress.from))}. Nothing to measure yet.`
+                        : `${g.habit_progress.done} of ${g.habit_progress.eligible} ${g.habit_progress.unit} so far`} · ${escapeHtml(g.habit_progress.from)} → ${escapeHtml(g.habit_progress.period_to || g.habit_progress.to)}</div>
                     ${trendHtml(g.habit_progress.trend)}
                 </div>` : (g.habit_id ? `<div class="small text-muted-journal mb-3">The linked habit is no longer available; progress is frozen at ${g.progress_pct}%.</div>` : '')}
 

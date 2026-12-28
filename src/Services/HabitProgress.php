@@ -43,11 +43,15 @@ class HabitProgress
         }
 
         $today = Clock::today();
-        [$start, $end] = $this->period($goal, $months, $today);
+        [$start, $end, $fullEnd] = $this->period($goal, $months, $today);
         $from = max($start, (string)$habit['start_date']);
         $to = $end;
+        $periodTo = $fullEnd;
         if ($habit['end_date'] !== null && $habit['end_date'] < $to) {
             $to = (string)$habit['end_date'];
+        }
+        if ($habit['end_date'] !== null && $habit['end_date'] < $periodTo) {
+            $periodTo = (string)$habit['end_date'];
         }
 
         $result = [
@@ -58,6 +62,9 @@ class HabitProgress
             'unit'     => $habit['frequency_period'] === 'daily' ? 'days' : ($habit['frequency_period'] === 'weekly' ? 'weeks' : 'months'),
             'from'     => $from,
             'to'       => $to,
+            // The whole span the goal covers, and whether it has not begun yet (a goal for next year).
+            'period_to' => $periodTo,
+            'upcoming' => $from > $today,
             'trend'    => [],
         ];
         if ($to < $from) {
@@ -149,6 +156,7 @@ class HabitProgress
     }
 
     /** The span a goal is measured over, never past today. */
+    /** @return array{0:string,1:string,2:string} start, end (capped at today), and the uncapped end */
     private function period(array $goal, array $months, string $today): array
     {
         if ($months) {
@@ -166,9 +174,10 @@ class HabitProgress
             $start = substr((string)$goal['created_at'], 0, 10);
             $end = !empty($goal['target_date']) ? (string)$goal['target_date'] : $today;
         }
+        $fullEnd = $end;
         if ($end > $today) {
             $end = $today;
         }
-        return [$start, $end];
+        return [$start, $end, $fullEnd];
     }
 }
