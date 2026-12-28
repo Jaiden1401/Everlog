@@ -96,7 +96,7 @@ class ReviewService
              WHERE o.user_id = :uid AND o.status = "completed" AND t.deleted_at IS NULL
                AND DATE(o.completed_at) BETWEEN :f AND :t
              GROUP BY t.id, t.title, DATE(o.completed_at)
-             ORDER BY o.completed_at DESC LIMIT 200'
+             ORDER BY done_on DESC, t.id DESC LIMIT 200'
         );
         $done->execute([':uid' => $userId, ':f' => $from, ':t' => $to]);
         $doneRows = $done->fetchAll();
